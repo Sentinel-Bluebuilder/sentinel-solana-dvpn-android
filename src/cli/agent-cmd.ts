@@ -481,6 +481,8 @@ const status: Cmd = async (_a, o) => {
     connected, ...(connected && live ? { session: live.id, node: live.node, protocol: live.service, spent: tdvpn(live.spent), exitIp: ip?.ip ?? null, wholeDevice: sessionWholeDevice(live), socks: live.proxyEndpoint && !isAndroid() ? `socks5h://${live.proxyEndpoint}` : null } : {}),
     ...(stopped ? { code: 'server-stopped', message, serverStopped: stopped, alsoNext: SERVER_STOPPED_ALSO } : {}),
     ...(deposits?.length && depositRows(deposits).length ? { deposits: depositRows(deposits) } : {}),
+    // A read that missed the budget (slow public RPC) looked like "no deposits": say it was not read.
+    ...(owner && deposits === null ? { depositsUnread: true, depositsNote: `not read: the network did not answer in time, so open deposits may be missing here; ${CLI} settle list --json reads them` } : {}),
     ...(blocked ? { blocked: true } : {}), next,
   };
   o.print(`${connected && live ? `Connected to ${live.node} (${live.service})` : stopped ? `Not connected: ${message}` : blocked ? 'Not connected, and the internet is blocked' : 'Not connected'}. Wallet ${owner ?? 'none'}${wallet ? `  ${sol(wallet.ownerLamports)} SOL  ${tdvpn(wallet.ownerTdvpn)} tDVPN` : ''}\nNext: ${next}`, ans);
