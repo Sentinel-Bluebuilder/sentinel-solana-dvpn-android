@@ -10,16 +10,16 @@ Releases: <https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/
 
 | Release | File (Android 10+, arm64-v8a and x86_64) |
 |---|---|
-| [v0.1.4](https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/releases/tag/v0.1.4) (latest) | `sentinel-dvpn-android-0.1.4-release.apk` |
-| [v0.3.0-rc2](https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/releases/tag/v0.3.0-rc2) (pre-release) | `sentinel-dvpn-android-0.3.0-rc.2-release.apk` |
+| [v0.3.0-rc4](https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/releases/tag/v0.3.0-rc4) (pre-release) | `sentinel-dvpn-android-0.3.0-rc.4-release.apk` |
+| [v0.1.4](https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/releases/tag/v0.1.4) | `sentinel-dvpn-android-0.1.4-release.apk` |
 
 Each release also has `SHA256SUMS`.
 
 ## Status: devnet, unsigned
 
 - Runs on the **Sentinel Solana devnet** only. Devnet tokens have no value; do not use a wallet that holds real funds.
-- **v0.1.4** is the latest release; its daemon is the Sentinel Solana fork cut `final6.5` (`90014b2`). **v0.3.0-rc2** is a release candidate on the fork cut `final6.14`.
-- The source in this repository is the earlier RC2 snapshot, on fork cut `final6.1` (`02b22fc`, based on [sentinel-official/sentinel-solana](https://github.com/sentinel-official/sentinel-solana) `26de5240`).
+- The VPN service in v0.3.0-rc4 is the Sentinel Solana fork cut `final6.14` (based on [sentinel-official/sentinel-solana](https://github.com/sentinel-official/sentinel-solana)).
+- The source in this repository is 0.3.1: v0.3.0-rc4 plus the fixes listed in [CHANGELOG.md](CHANGELOG.md). No 0.3.1 app is published yet.
 - Builds are **not code-signed by a publisher** (see the platform note below), so the OS will warn on first run. Verify the download against `SHA256SUMS` first.
 
 ## Verify a download
@@ -39,7 +39,7 @@ Test results, the bug catalogue and open issues for every Sentinel dVPN client l
 
 ## License
 
-[Sentinel dVPN License](LICENSE). Third-party components keep their own licenses (see `THIRD-PARTY-NOTICES`).
+[Sentinel dVPN License](LICENSE). Third-party components keep their own licenses: see [`THIRD-PARTY-NOTICES.txt`](src/renderer/public/THIRD-PARTY-NOTICES.txt) and [`android/licenses`](android/licenses).
 
 Android note: the APK is a release build signed with the Android debug key, not a store key. Enable "install unknown apps" for your browser or file manager to sideload it.
 
