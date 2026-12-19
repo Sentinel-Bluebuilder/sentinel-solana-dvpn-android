@@ -73,7 +73,7 @@ const EDGE = path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x
 async function edgeIp(dir: string): Promise<string> {
   if (!fs.existsSync(EDGE)) return 'no Edge';
   // Port 0 + DevToolsActivePort: a fixed port let a probe talk to a previous probe's Edge that was
-  // still alive, so each probe reads its own port from its own profile.
+  // still alive (connect-8b, 2026-10-22), so each probe reads its own port from its own profile.
   const profile = fs.mkdtempSync(path.join(dir, 'edge-'));
   let port = 0;
   const { spawn } = await import('node:child_process');
@@ -120,7 +120,7 @@ const heldPorts = new Map<number, import('node:net').Server>();
 
 export async function runScenario(win: BrowserWindow, dir: string, steps: string, shot: (n: string) => Promise<void>): Promise<StepResult[]> {
   const js = (code: string): Promise<unknown> => win.webContents.executeJavaScript(code);
-  const nav = (label: string): Promise<unknown> => js(`[...document.querySelectorAll('nav[aria-label="Main"] button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+  const nav = (label: string): Promise<unknown> => js(`[...document.querySelectorAll('nav[data-main-nav] button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)})?.click()`);
   const until = async (code: string, ms: number): Promise<boolean> => {
     for (let t = 0; t < ms / 500; t++) { if (await js(code)) return true; await wait(500); }
     return false;
@@ -241,7 +241,7 @@ export async function runScenario(win: BrowserWindow, dir: string, steps: string
         }
         case 'nav': {
           await nav(arg); await wait(1200);
-          ok = Boolean(await js(`[...document.querySelectorAll('nav[aria-label="Main"] button')].some((x) => x.textContent.trim() === ${JSON.stringify(arg)} && x.getAttribute('aria-current') === 'page')`)) || Boolean(await js(`document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(arg)}`));
+          ok = Boolean(await js(`[...document.querySelectorAll('nav[data-main-nav] button')].some((x) => x.textContent.trim() === ${JSON.stringify(arg)} && x.getAttribute('aria-current') === 'page')`)) || Boolean(await js(`document.querySelector('main h1')?.textContent.trim() === ${JSON.stringify(arg)}`));
           detail = String(await js(`document.querySelector('main') ? (document.querySelector('main h1')?.textContent ?? '') : 'no main layout: the setup screen is showing (' + (document.body.textContent ?? '').slice(0, 120) + ')'`)); break;
         }
         case 'click': {

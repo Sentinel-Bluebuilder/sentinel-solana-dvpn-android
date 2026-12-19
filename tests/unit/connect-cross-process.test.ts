@@ -17,7 +17,7 @@ vi.mock('../../src/main/host', () => ({ getHost: () => ({ dataDir: st.dir }) }))
 vi.mock('../../src/main/app-state', () => ({
   snapshot: () => st.state,
   patch: (p: Record<string, unknown>) => { Object.assign(st.state, p); },
-  setSplitInEffect: vi.fn(),
+  setSplitInEffect: vi.fn(), setWholeDeviceInEffect: vi.fn(),
   toast: vi.fn(),
 }));
 vi.mock('../../src/main/daemon/manager', () => {

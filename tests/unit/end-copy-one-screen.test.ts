@@ -6,7 +6,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-vi.mock('../../src/main/platform/android-bridge', () => ({ isAndroid: () => true, androidHeldBlock: async () => true }));
+vi.mock('../../src/shared/is-android', () => ({ isAndroid: () => true }));
+vi.mock('../../src/main/android/android-bridge', () => ({ androidHeldBlock: async () => true }));
 vi.mock('../../src/main/app-state', () => ({ snapshot: () => ({ session: null, conn: { phase: 'idle' } }), patch: vi.fn(), setSplitInEffect: vi.fn(), setRedialFollow: vi.fn(), toast: vi.fn() }));
 vi.mock('../../src/main/daemon/manager', () => ({ daemon: () => ({}), daemonInfo: () => ({ reachable: true }), startServiceIfStopped: async () => 'ok' }));
 vi.mock('../../src/main/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
@@ -27,15 +28,23 @@ describe('the end screen after a dead path with the kill switch on (Q0366)', () 
     expect(v?.restoreNetwork).toBe(true);
     expect(v?.detail ?? v?.title).toBeDefined();
     const text = `${v?.title ?? ''} ${v?.detail ?? ''}`;
-    expect(text).toContain('The connection to this server stopped working. The kill switch is still blocking the internet to protect you: pick another server, or press Restore network to get it back.');
+    expect(text).toContain('The connection to this server stopped working. The kill switch is still blocking the internet to protect you. Pick another server. Or press Restore network to get it back.');
     // the same string the desktop apps show
-    expect(blockedAfterEnd(stopped)).toBe('The connection to this server stopped working. The kill switch is still blocking the internet to protect you: pick another server, or press Restore network to get it back.');
+    expect(blockedAfterEnd(stopped)).toBe('The connection to this server stopped working. The kill switch is still blocking the internet to protect you. Pick another server. Or press Restore network to get it back.');
   });
 
-  it('negative controls: kill switch off, a user stop, or desktop keep the usual idle step', () => {
+  it('negative controls: a block that does not hold, or a user stop, keep the usual idle step', () => {
     expect(endedHeldView(true, false, true, stopped)).toBeNull();
     expect(endedHeldView(true, true, false, stopped)).toBeNull();
-    expect(endedHeldView(false, true, true, stopped)).toBeNull();
+    expect(endedHeldView(false, false, true, stopped)).toBeNull(); // desktop kill switch on/off: dvpnd releases it
+  });
+
+  it('Agent M Mac T3/T4 r2: desktop with persist shows the held view at once, with the reason, in the desktop words', () => {
+    const v = endedHeldView(false, true, true, stopped)!;
+    expect(v.restoreNetwork).toBe(true);
+    expect(String(v.detail || v.title)).toMatch(/^The connection to this server stopped working\. The kill switch is still blocking the internet/);
+    const src = readFileSync(join(__dirname, '../../src/main/services/connection.ts'), 'utf8');
+    expect(src).toContain("endedHeldView(android, android ? ks !== 'off' : ks === 'persist', dropped, copy)");
   });
 
   it('that screen carries ONE message: the header alert is dropped and Restore network sits in the panel (TAN q0366m)', async () => {
@@ -48,14 +57,33 @@ describe('the end screen after a dead path with the kill switch on (Q0366)', () 
     const home = readFileSync(join(__dirname, '../../src/renderer/src/screens/Home.tsx'), 'utf8');
     expect(home).toMatch(/const explainsBlock = restoreInPanel\(conn\);/);
     expect(home).toMatch(/\{conn\.restoreNetwork && !explainsBlock && \(/);
-    expect(home).toMatch(/\{explainsBlock && <button data-restore-network/);
+    // UI-103: the one shared button (it carries data-restore-network itself).
+    expect(home).toMatch(/\{explainsBlock && <RestoreNetworkButton \/>\}/);
+    expect(readFileSync(join(__dirname, '../../src/renderer/src/components/RestoreNetworkButton.tsx'), 'utf8')).toMatch(/<button className=\{`btn-danger[^>]*data-restore-network/);
+  });
+
+  it('a session ended by the user\'s own settings Apply gets no up-front held screen; a failed release still checks (AND-34 apk9, Q0534)', () => {
+    const src = readFileSync(join(__dirname, '../../src/main/services/connection.ts'), 'utf8');
+    const body = src.slice(src.indexOf('function ended('), src.indexOf('export function endedHeldView'));
+    expect(body).toMatch(/const settingsChange = \/settings changed\/i\.test\(reason\);/);
+    expect(body).toMatch(/unexpected && !settingsChange && !opts\.holdDisconnecting/);
+    const apply = readFileSync(join(__dirname, '../../src/main/services/daemon-apply.ts'), 'utf8');
+    // the Windows app: the release waits for the restarted service and retries (releaseAfterRestart, 6ecb7a9); when it
+    // did not release, one block check runs after the restart.
+    const at = apply.indexOf('if (sessionEnded && !(await releaseAfterRestart()))');
+    expect(at).toBeGreaterThan(0);
+    expect(apply.slice(at, at + 400)).toMatch(/await checkLeftoverBlock\(closeReasonCopy\('settings changed'\)\)/);
+    // negative control: a real drop (not a settings change) still shows the held screen at once
+    expect(endedHeldView(true, true, true, closeReasonCopy('daemon stopping'))).not.toBeNull();
   });
 
   it('ended() shows that view in its first update, with no "Not connected" step and no 3 s wait', () => {
     const src = readFileSync(join(__dirname, '../../src/main/services/connection.ts'), 'utf8');
     const body = src.slice(src.indexOf('function ended('), src.indexOf('export function endedHeldView'));
     expect(body).toMatch(/patch\(\{ session: null, conn: heldView \?\? viewFor\(/);
-    expect(body).toMatch(/if \(heldView\) void confirmHeldAfterEnd\(\);/);
+    expect(body).toContain('if (heldView && android) void confirmHeldAfterEnd();');
+    expect(body).toContain('if (heldView && !android) {'); // desktop: the probe only takes the view down
+    expect(body).toContain('blockedShown = true;');
     expect(body).toMatch(/if \(unexpected && !heldView\) \{/); // the 3 s idle-then-check path is only for the other cases
   });
 });

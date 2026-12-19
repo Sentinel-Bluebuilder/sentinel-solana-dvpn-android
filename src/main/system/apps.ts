@@ -42,3 +42,10 @@ export async function listApps(chosen: string[] = []): Promise<AppsView> {
     return { supported: true, apps: mergeApps([], [], chosen), error: (err as Error).message };
   }
 }
+
+// ─── Platform exports (shared ipc): picking a program for the split. Android chooses apps in the VPN service. ───
+export const APP_PICK_DIALOG = { filters: [] as { name: string; extensions: string[] }[] };
+
+export async function resolvePickedApp(_p: string): Promise<{ path: string } | { code: string; error: string }> {
+  return { code: 'not-supported', error: 'On Android, choose apps in Split tunnelling.' };
+}

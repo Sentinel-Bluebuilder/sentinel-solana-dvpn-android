@@ -16,7 +16,7 @@ const st = vi.hoisted(() => ({
 vi.mock('../../src/main/app-state', () => ({
   snapshot: () => st.state,
   patch: (p: Record<string, unknown>) => { if ('lastConnectError' in p) st.writes.push(p.lastConnectError); Object.assign(st.state, p); },
-  setSplitInEffect: vi.fn(),
+  setSplitInEffect: vi.fn(), setWholeDeviceInEffect: vi.fn(),
   toast: vi.fn(),
 }));
 vi.mock('../../src/main/daemon/manager', () => {

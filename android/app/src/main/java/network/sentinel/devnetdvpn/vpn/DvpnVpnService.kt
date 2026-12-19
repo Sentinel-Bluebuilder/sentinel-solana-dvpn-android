@@ -48,6 +48,8 @@ class DvpnVpnService : VpnService(), PlatformHost {
     private var currentKey: Triple<TunnelSpec, Split, List<String>>? = null
     private var session: String? = null
     private var held = false
+    /** Q0556: true from onRevoke until the session it ended has let go of the tunnel; establish() refuses meanwhile. */
+    @Volatile private var revoking = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -117,14 +119,42 @@ class DvpnVpnService : VpnService(), PlatformHost {
         super.onDestroy()
     }
 
-    /** The user turned the VPN off in Settings, or another VPN took over. */
+    /**
+     * The user turned the VPN off in Settings, or another VPN took over. That is a choice, not a crash: the
+     * session is ended first (the app's Node side runs Disconnect, so dvpnd stops it and releases this tun
+     * itself), so dvpnd never redials into the VPN the user just chose (DIR). Our own close below is the
+     * fallback once dvpnd has had REVOKE_WAIT_MS. The next Connect asks for the VPN permission again
+     * (MainActivity, before the call reaches the engine).
+     * No super.onRevoke(): its default is stopSelf(), and this service holds the whole app engine (Node, the
+     * screen's bridge, dvpnd). Stopping it here killed Disconnect mid-way and left the screen on
+     * "Disconnecting…" for good (RC run 11-13). The service stays up without a tunnel; the screen shows why.
+     */
     override fun onRevoke() {
-        Log.w(TAG, "VPN permission revoked")
-        synchronized(lock) {
-            held = false
-            closeCurrent()
+        revoking = true
+        val told = main?.revoked() == true
+        Log.w(TAG, "VPN permission revoked; session end ${if (told) "asked of the app" else "not possible (no app process)"}")
+        if (!told) {
+            synchronized(lock) { closeCurrent(); held = false }
+            stopSelf() // no engine to keep alive: the old default
+        } else {
+            Thread({
+                val until = System.currentTimeMillis() + REVOKE_WAIT_MS
+                while (System.currentTimeMillis() < until && synchronized(lock) { current != null }) {
+                    try {
+                        Thread.sleep(100)
+                    } catch (e: InterruptedException) {
+                        Log.w(TAG, "revoke wait interrupted", e)
+                        break
+                    }
+                }
+                synchronized(lock) {
+                    if (current != null) Log.w(TAG, "revoke: the engine had not released the tunnel after ${REVOKE_WAIT_MS} ms; closing it here")
+                    closeCurrent()
+                    held = false
+                    revoking = false // the revoked session is over: a tunnel from here on is a new Connect
+                }
+            }, "ddv-revoke").start()
         }
-        super.onRevoke()
     }
 
     // ─── PlatformHost ───
@@ -170,6 +200,14 @@ class DvpnVpnService : VpnService(), PlatformHost {
         split.apply(b, packageName)
         b.setConfigureIntent(openAppIntent())
 
+        // Q0556: after a revoke this app is no longer Android's prepared VPN, even when Android still remembers
+        // the person's OK, and establish() returns null until prepare() takes it back. The screen's Connect does
+        // it (MainActivity); the CLI, the Quick Settings tile and Always-on reach here without the screen.
+        // null = consented (and prepared now); an Intent = the person has to say yes on the screen first.
+        // Never while a revoke is still ending its session: a redial racing it must not take the VPN back from
+        // the app the person just chose (DIR).
+        if (revoking) throw IllegalStateException("the VPN permission was revoked; the session is ending")
+        if (prepare(this) != null) throw IllegalStateException("VPN permission is not granted")
         val pfd = b.establish() ?: throw IllegalStateException("VPN permission is not granted")
         synchronized(lock) {
             val old = current
@@ -334,6 +372,7 @@ class DvpnVpnService : VpnService(), PlatformHost {
 
     companion object {
         private const val TAG = "ddv-vpn"
+        private const val REVOKE_WAIT_MS = 5_000L
         private const val NOTIFICATION_ID = 1
         const val ACTION_START = "network.sentinel.devnetdvpn.START"
         const val ACTION_STOP = "network.sentinel.devnetdvpn.STOP"

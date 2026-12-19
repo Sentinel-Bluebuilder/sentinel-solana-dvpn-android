@@ -30,6 +30,7 @@
     "vitest.config.ts"
   ],
   "exclude": [
-    "src/android/web-preload.ts"
+    "src/android/web-preload.ts",
+    "tests/unit/error-boundary.test.ts"
   ]
 }

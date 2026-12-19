@@ -1,5 +1,5 @@
 // The log file and logcat never carry an RPC key: not in the query, not in user:password@, and not in
-// the URL path, where an RPC gate puts its token (QA-M6: a config echo printed the gate token).
+// the URL path, where an RPC gate puts its token (FMC-M6: a config echo printed the gate token).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { redact, redactUrls, routeConsoleToLog } from '../../src/main/logger';
 

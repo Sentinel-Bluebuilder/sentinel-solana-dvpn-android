@@ -26,7 +26,8 @@ describe('cli covers every app function', () => {
   it('only UI plumbing is CLI-less', () => {
     const none = Object.entries(CLI_FOR_IPC).filter(([, v]) => typeof v !== 'string').map(([k]) => k);
     // apps:pick is a file dialog; the CLI takes the .exe path in `daemon set --split-apps`.
-    expect(none.sort()).toEqual(['app:copy', 'app:open-external', 'apps:pick', 'cli:powershell', 'cli:run']);
+    // app:protect-screen keeps the window out of screen capture while the phrase shows; a terminal has no window to guard.
+    expect(none.sort()).toEqual(['app:copy', 'app:open-external', 'app:protect-screen', 'apps:pick', 'cli:powershell', 'cli:run']);
   });
   it('a negative control fails the existence check', () => {
     expect(exists('wallet teleport')).toBe(false);

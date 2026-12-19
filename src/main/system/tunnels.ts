@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { log } from '../logger';
 import { runElevated } from './elevate';
 import { scriptPath } from '../daemon/manager';
+import { tr } from '../../shared/i18n';
 
 const OURS = /^(WireGuardTunnel|AmneziaWGTunnel)\$dvpn-/i;
 
@@ -107,10 +108,10 @@ export function rivalVpns(): Promise<string[]> {
 /** Doctor row: ok when no other VPN holds the default route, warn with plain copy when one does. */
 export async function rivalVpnRow(): Promise<{ name: string; ok: boolean; level: 'ok' | 'warn'; detail: string }> {
   const rivals = await rivalVpns();
-  if (rivals.length === 0) return { name: 'other_vpn', ok: true, level: 'ok', detail: 'No other VPN is active.' };
+  if (rivals.length === 0) return { name: 'other_vpn', ok: true, level: 'ok', detail: tr('No other VPN is active.') };
   return {
     name: 'other_vpn', ok: true, level: 'warn',
-    detail: `Another VPN is on (${rivals.join(', ')}). Turn it off before you connect: two VPNs fight over the same traffic and yours may carry nothing.`,
+    detail: tr('Another VPN is on ({join}). Turn it off before you connect: two VPNs fight over the same traffic and yours may carry nothing.', { join: rivals.join(', ') }),
   };
 }
 
@@ -118,4 +119,15 @@ export async function rivalVpnRow(): Promise<{ name: string; ok: boolean; level:
 export async function leftoverTunnels(): Promise<string[]> {
   const [svc, proc] = await Promise.all([runningTunnelServices(), runningProtocolProcesses()]);
   return [...svc, ...proc];
+}
+
+/** Platform export: Restore network also sweeps leftover OS tunnels (desktop). Android: the VPN service owns the only interface. */
+export function restoreNetworkSweep(): boolean {
+  return false;
+}
+
+/** the Windows app 7e1f303 (restore network): a leftover OpenVPN process the app could stop. Android: OpenVPN runs inside the
+ *  VPN engine on the phone, and this app cannot see or stop other processes, so there is never one to report. */
+export async function openvpnRunning(): Promise<boolean> {
+  return false;
 }

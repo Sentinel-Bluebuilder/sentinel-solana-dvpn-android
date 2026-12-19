@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { log } from '../logger';
+import { tr } from '../../shared/i18n';
 
 const SAFE_ARG = /^[A-Za-z0-9 _.:\\/-]+$/;
 
@@ -51,8 +52,8 @@ export function elevatedOuterCommand(line: string): string {
  * Exported for tests.
  */
 export function noResultOutcome(timedOut: boolean, timeoutMs: number): ElevatedResult {
-  if (timedOut) return { status: 'error', detail: `The admin step did not finish within ${Math.round(timeoutMs / 1000)} s. Try again; a first-time driver setup can be slow.` };
-  return { status: 'cancelled', detail: 'The Windows permission prompt was declined or closed.' };
+  if (timedOut) return { status: 'error', detail: tr('The admin step did not finish within {timeoutMs} s. Try again; a first-time driver setup can be slow.', { timeoutMs: Math.round(timeoutMs / 1000) }) };
+  return { status: 'cancelled', detail: tr('The Windows permission prompt was declined or closed.') };
 }
 
 /** Run `script` elevated with named args; resolves with its result JSON. */

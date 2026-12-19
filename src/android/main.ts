@@ -10,11 +10,13 @@
 import { initRuntime } from '../main/runtime';
 import { attachGlobalHandlers, log, routeConsoleToLog } from '../main/logger';
 import { registerIpc } from '../main/ipc';
-import { startDaemonLink, stopDaemonLink, onDaemonChange, daemonInfo, upgradeAndroidHomeOnStart } from '../main/daemon/manager';
+import { daemon, startDaemonLink, stopDaemonLink, onDaemonChange, daemonInfo, upgradeAndroidHomeOnStart } from '../main/daemon/manager';
+import { enginePid, startEngineWatch } from './engine-watch';
 import { upgradeSavedDnsAndroid } from '../main/daemon/settings';
 import { snapshot } from '../main/app-state';
+import { startPhoneLanguage } from './phone-language';
 import '../main/ks-title-wire';
-import { androidHeldBlock } from '../main/platform/android-bridge';
+import { androidHeldBlock } from '../main/android/android-bridge';
 import { startScheduler, stopScheduler, setHidden } from '../main/scheduler';
 import { adoptRunningSession, checkLeftoverBlock } from '../main/services/connection';
 import { maybeAutoConnect } from '../main/services/auto-connect';
@@ -22,6 +24,7 @@ import { cliKeyStore } from '../cli/keystore';
 import { EVENTS, TIERS } from '../shared/ipc';
 import { notifyIfHidden } from '../main/system/notify';
 import { handlers } from './electron-shim';
+import { onVpnRevoked } from './revoked';
 
 const dataDir = process.env.DVPN_DATA_DIR;
 const resourcesDir = process.env.DVPN_RESOURCES;
@@ -54,6 +57,10 @@ initRuntime({
 });
 log.info('android main start', { version: process.env.DVPN_APP_VERSION, node: process.version });
 registerIpc();
+// The saved language (Settings, the menu) or else the phone's own, shared with the screens (snapshot().language).
+// Not main/language.ts: it loads files with import.meta.glob, which this bundle does not have (phone-language.ts).
+const phoneLanguages = [Intl.DateTimeFormat().resolvedOptions().locale].filter(Boolean);
+try { startPhoneLanguage(phoneLanguages); } catch (err) { log.warn('language start failed', { err: (err as Error).message }); }
 
 // ─── Renderer calls ───
 const allowed = new Set(Object.keys(TIERS));
@@ -85,7 +92,7 @@ process.stdin.on('data', (chunk: string) => {
     const line = buf.slice(0, i).trim();
     buf = buf.slice(i + 1);
     if (!line) continue;
-    let msg: { id?: unknown; ch?: unknown; p?: unknown; visible?: unknown; quit?: unknown };
+    let msg: { id?: unknown; ch?: unknown; p?: unknown; visible?: unknown; quit?: unknown; revoked?: unknown };
     try {
       msg = JSON.parse(line);
     } catch (err) {
@@ -94,11 +101,13 @@ process.stdin.on('data', (chunk: string) => {
     }
     if (typeof msg.visible === 'boolean') { appVisible = msg.visible; setHidden(!msg.visible); } // screen shown / hidden
     else if (msg.quit) void quit();
+    else if (msg.revoked === true) void onVpnRevoked(); // DvpnVpnService.onRevoke: end the session, never redial
     else void dispatch(msg.id, msg.ch, msg.p);
   }
 });
 
 // ─── Services ───
+let stopEngineWatch: () => void = () => undefined;
 // cb33: an older phone's engine home moves into files/sentinel-dvpn/c0 first (the daemon waits for it).
 void upgradeAndroidHomeOnStart()
   .catch((err) => { log.warn('cb33 home upgrade failed', { err: (err as Error).message }); return 'failed' as const; })
@@ -108,6 +117,12 @@ void upgradeAndroidHomeOnStart()
     // Only now: before startDaemonLink, daemonReady() resolves at once and auto-connect would run
     // against a daemon that is not there yet.
     startScheduler();
+    // Q0563: an engine restart between two heartbeats raised no attach; the pid change is the signal.
+    stopEngineWatch = startEngineWatch({
+      pid: () => enginePid(),
+      answers: () => daemon().getVersion().then(() => true, () => false),
+      recheck: () => adoptRunningSession({ applyProxy: false }).then(() => checkLeftoverBlock()).then(() => undefined),
+    });
     void maybeAutoConnect();
   });
 // After the daemon link settles: adopt its session, else look for a leftover block (F14.3).
@@ -139,6 +154,7 @@ async function quit(): Promise<void> {
   if (quitting) return;
   quitting = true;
   stopScheduler();
+  stopEngineWatch();
   // The VPN session lives in dvpnd and the VpnService: leaving the UI must never drop it.
   stopDaemonLink();
   process.exit(0);

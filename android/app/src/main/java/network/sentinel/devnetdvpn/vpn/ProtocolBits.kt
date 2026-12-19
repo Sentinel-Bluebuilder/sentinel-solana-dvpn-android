@@ -2,7 +2,7 @@ package network.sentinel.devnetdvpn.vpn
 
 // ─── Protocol bits (node accounts' `protocols` mask) ───
 // The same cb33 table as src/core/daemon/layout.ts PROTOCOL_BITS (sentinel-go-sdk <proto>/<proto>.go
-// protocolBit on fork-cb33-1-rc). Before cb33 it was xray 4, openvpn 8, hysteria2 16, amneziawg 32;
+// protocolBit on fork-cb33-1-ddv19). Before cb33 it was xray 4, openvpn 8, hysteria2 16, amneziawg 32;
 // ProtocolBitsTest uses the same values as the JS test, so both fail the same way if either drifts.
 
 object ProtocolBits {

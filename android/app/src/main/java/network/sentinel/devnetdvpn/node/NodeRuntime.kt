@@ -89,6 +89,6 @@ class NodeRuntime(private val ctx: Context, private val daemon: DaemonProcess, p
     }
 
     private companion object {
-        const val TAG = "test-host"
+        const val TAG = "ddv-node"
     }
 }

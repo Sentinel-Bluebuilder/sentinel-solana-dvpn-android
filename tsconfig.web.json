@@ -33,6 +33,7 @@
     "src/core/**/*",
     "src/cli/catalogue.ts",
     "src/preload/index.d.ts",
-    "src/android/web-preload.ts"
+    "src/android/web-preload.ts",
+    "tests/unit/error-boundary.test.ts"
   ]
 }

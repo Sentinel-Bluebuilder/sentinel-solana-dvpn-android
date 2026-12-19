@@ -33,7 +33,7 @@ unzip -p "$APK" assets/node/renderer/THIRD-PARTY-NOTICES.txt > "$OUT/.apk-notice
 cmp -s "$OUT/.apk-notices" "$ROOT/$NOTICES" || die "the APK's notices differ from $NOTICES (rebuild the APK)"
 rm -f "$OUT/.apk-notices"
 # List once: `unzip -l | grep -q` under pipefail fails when grep exits early and unzip takes SIGPIPE,
-# which read a present library as missing (0.1.4 release, rc).
+# which read a present library as missing (0.1.4 release, ddv3).
 LISTING=$(unzip -l "$APK")
 for abi in $(grep -oE 'lib/[^/]+/libdvpnd\.so' <<<"$LISTING" | cut -d/ -f2); do
   grep -q "lib/$abi/libovpnexec.so" <<<"$LISTING" || die "lib/$abi/libovpnexec.so missing"

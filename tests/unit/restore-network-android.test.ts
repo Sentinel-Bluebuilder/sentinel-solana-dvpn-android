@@ -10,7 +10,8 @@ const st = vi.hoisted(() => ({
   removed: 0,
   state: { session: null as unknown, conn: { phase: 'idle' } as Record<string, unknown>, lastConnectError: null as unknown },
 }));
-vi.mock('../../src/main/platform/android-bridge', () => ({ isAndroid: () => st.android, androidHeldBlock: async () => false }));
+vi.mock('../../src/shared/is-android', () => ({ isAndroid: () => st.android }));
+vi.mock('../../src/main/android/android-bridge', () => ({ androidHeldBlock: async () => false }));
 vi.mock('../../src/main/app-state', () => ({
   snapshot: () => st.state,
   patch: (p: Record<string, unknown>) => { Object.assign(st.state, p); },
@@ -38,6 +39,7 @@ vi.mock('../../src/main/system/proxy', () => ({ setSystemProxy: vi.fn(), clearSy
 vi.mock('../../src/main/system/tunnels', () => ({
   leftoverTunnels: async () => { st.removed += 1; return []; },
   rivalVpns: async () => [],
+  openvpnRunning: async () => false,
   removeTunnelServices: async () => ({ ok: true }),
 }));
 vi.mock('../../src/main/system/dns-check', () => ({ dnsReallyLeftOver: async () => false, flushDnsCache: vi.fn() }));
@@ -57,7 +59,7 @@ describe('restore network with dvpnd not answering', () => {
     expect(r.ok).toBe(false);
     expect(r.code).toBe('daemon-unavailable');
     expect(st.restarts).toBe(1);
-    expect(r.error).toBe(ANDROID_ENGINE_RESTARTED_COPY);
+    expect(r.error).toBe(ANDROID_ENGINE_RESTARTED_COPY());
     expect(r.error).not.toMatch(/Windows|dvpnd/);
     expect(st.removed).toBe(0);
   });
@@ -65,7 +67,7 @@ describe('restore network with dvpnd not answering', () => {
   it('Android: engine restart fails → phone wording, still no Windows', async () => {
     st.restartOk = false;
     const r = await restoreNetwork();
-    expect(r.error).toBe(ANDROID_ENGINE_DOWN_COPY);
+    expect(r.error).toBe(ANDROID_ENGINE_DOWN_COPY());
     expect(r.error).not.toMatch(/Windows/);
   });
 
@@ -74,13 +76,13 @@ describe('restore network with dvpnd not answering', () => {
     const r = await restoreNetwork();
     expect(st.restarts).toBe(0);
     expect(st.removed).toBe(1);
-    expect(r.error).toMatch(/not answering. Restart Windows/);
+    expect(r.error).toMatch(/^The VPN service is not answering./);
   });
 
   it('DNS restore copy follows the platform', () => {
     expect(DNS_NOT_RESTORED_COPY()).toMatch(/restart the phone/);
     expect(DNS_NOT_RESTORED_COPY()).not.toMatch(/Windows/);
     st.android = false;
-    expect(DNS_NOT_RESTORED_COPY()).toMatch(/restart Windows/);
+    expect(DNS_NOT_RESTORED_COPY()).toMatch(/restart the computer/);
   });
 });

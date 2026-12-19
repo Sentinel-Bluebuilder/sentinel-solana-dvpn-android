@@ -6,6 +6,7 @@
 import dgram from 'node:dgram';
 import net from 'node:net';
 import crypto from 'node:crypto';
+import { tr } from '../../shared/i18n';
 
 export interface DnsProbe {
   server: string;
@@ -73,5 +74,5 @@ export async function dnsDoctorRow(servers: string[], io?: ProbeIo): Promise<{ n
   const problem = dnsProbeProblem(rows);
   if (problem) return { name: 'dns_servers', ok: false, level: 'warn', detail: problem };
   const dead = rows.filter((r) => !r.ok).map((r) => r.server);
-  return { name: 'dns_servers', ok: true, level: dead.length ? 'warn' : 'ok', detail: dead.length ? `Answering, except ${dead.join(', ')}.` : `All answer (${rows.map((r) => `${r.server} ${r.ms} ms`).join(', ')}).` };
+  return { name: 'dns_servers', ok: true, level: dead.length ? 'warn' : 'ok', detail: dead.length ? tr('Answering, except {join}.', { join: dead.join(', ') }) : tr('All answer ({join}).', { join: rows.map((r) => `${r.server} ${r.ms} ms`).join(', ') }) };
 }

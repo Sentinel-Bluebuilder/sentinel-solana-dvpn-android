@@ -13,8 +13,8 @@ class RouteSplitTest {
     }
 
     @Test fun includeRoutesOnlyTheChosenNetworksPlusDns() {
-        val p = RouteSplit.plan(Split.MODE_INCLUDE, listOf("1.1.1.1", "203.0.113.1/32", "10.9.8.7/8"), full, dns, false)
-        assertEquals(listOf("1.1.1.1/32", "203.0.113.1/32", "10.0.0.0/8", "103.196.38.38/32", "103.196.38.39/32"), p.routes)
+        val p = RouteSplit.plan(Split.MODE_INCLUDE, listOf("1.1.1.1", "34.117.59.81/32", "10.9.8.7/8"), full, dns, false)
+        assertEquals(listOf("1.1.1.1/32", "34.117.59.81/32", "10.0.0.0/8", "103.196.38.38/32", "103.196.38.39/32"), p.routes)
         assertTrue(p.excludes.isEmpty())
     }
 
@@ -69,7 +69,7 @@ class RouteSplitTest {
         assertTrue(o.excludes.isEmpty())
         val v4 = o.routes.filter { !it.contains(':') }
         assertTrue(v4.none { covers(it, "192.168.1.10") || covers(it, "10.0.2.2") || covers(it, "172.20.0.1") || covers(it, "169.254.1.1") })
-        assertTrue(v4.any { covers(it, "8.8.8.8") } && v4.any { covers(it, "203.0.113.1") })
+        assertTrue(v4.any { covers(it, "8.8.8.8") } && v4.any { covers(it, "35.232.17.117") })
         assertTrue("10.8.0.1/32" in o.routes)
         assertTrue(o.routes.size <= RouteSplit.MAX_ROUTES)
         // Off: unchanged.
@@ -107,7 +107,7 @@ class RouteSplitTest {
 
     @Test
     fun onLinkPrefixesAreSanityChecked() {
-        val got = RouteSplit.localNetworks(listOf("::/0", "2000::/3", "2a02:810d::1/64", "192.168.1.0/24", "fd00:1::/64", "junk", "2a02:810d::/64"), nativeExclude = true)
+        val got = RouteSplit.localNetworks(listOf("::/0", "2000::/3", "2a00:1450::/32", "2a02:810d::/48", "2a02:810d::/63", "2a02:810d::1/64", "192.168.1.0/24", "fd00:1::/64", "junk", "2a02:810d::/64"), nativeExclude = true)
         // Kept: one /64 in network form. Dropped: a default route, prefixes shorter than /32, IPv4,
         // ones already in the fixed list (ULA), junk, repeats.
         assertEquals(RouteSplit.LAN + "2a02:810d::/64", got)

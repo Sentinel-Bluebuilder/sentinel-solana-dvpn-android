@@ -1,5 +1,5 @@
 #!/bin/bash
-# ─── Build dvpnd for Android (runs on the rig VM, test-host) ───
+# ─── Build dvpnd for Android (runs on the test VM) ───
 # Usage: bash scripts/build-dvpnd-android.sh [src-dir] [out-dir]
 # Cross-compiles sentinel-dvpnd for android/amd64 (emulator) and android/arm64 (phones) with the
 # devnet build identity baked in at link time. Output: <out>/<abi>/libdvpnd.so (an executable named
@@ -14,7 +14,7 @@ NETWORK=devnet
 PROGRAM_ID=J52dyXW3a6mkatvrQct3fo6dA9vqUtcsdBt5gGqrTBXs
 MINT=Hen2LVP6KooGaXEvdSyCHWghsEY4gLLn7wix8z6zHFSa
 COMMIT=$(cat "$SRC/.commit" 2>/dev/null || echo unknown)
-TAG=${TAG:-cf4c372-rc}
+TAG=${TAG:-cf4c372-ddv6-android}
 
 # The main package is cmd/sentinel-dvpnd on the cb33 line, cmd/dvpnd on older trees.
 CMD=sentinel-dvpnd

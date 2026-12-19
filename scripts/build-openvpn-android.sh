@@ -1,5 +1,5 @@
 #!/bin/bash
-# ─── Build OpenVPN for Android (runs on test-host) ───
+# ─── Build OpenVPN for Android (runs on a Linux build machine) ───
 # Usage: bash build-openvpn-android.sh <jniLibs-dir>
 # OpenVPN 2.6.23 (same version as the Windows app) configured for *-linux-android, which turns on
 # TARGET_ANDROID: OpenVPN never touches interfaces/routes itself, it asks over its management
@@ -27,14 +27,15 @@ got=$(sha256sum "openssl-$OSSL.tar.gz" | cut -d' ' -f1)
 fetch "https://swupdate.openvpn.net/community/releases/openvpn-$OVPN.tar.gz" "openvpn-$OVPN.tar.gz"
 fetch "https://swupdate.openvpn.net/community/releases/openvpn-$OVPN.tar.gz.asc" "openvpn-$OVPN.tar.gz.asc"
 # Signature check: OpenVPN security mailing list key (F554A3687412CFFEBDEFE0A312F5F7B42F2B01E7).
-if command -v gpg >/dev/null; then
+command -v gpg >/dev/null || { echo "gpg is needed to check the OpenVPN signature"; exit 1; }
+{
   export GNUPGHOME=$WORK/gnupg
   mkdir -p "$GNUPGHOME" && chmod 700 "$GNUPGHOME"
   gpg -q --keyserver hkps://keys.openpgp.org --recv-keys F554A3687412CFFEBDEFE0A312F5F7B42F2B01E7 2>/dev/null ||
     gpg -q --keyserver hkps://keyserver.ubuntu.com --recv-keys F554A3687412CFFEBDEFE0A312F5F7B42F2B01E7
   gpg -q --verify "openvpn-$OVPN.tar.gz.asc" "openvpn-$OVPN.tar.gz"
   echo "openvpn signature OK"
-fi
+}
 
 # Upstream autotools/CMake have no Android target (ics-openvpn defines it in its own build).
 # Configure as Linux (libcap-ng stubbed), then turn the Linux target into the Android one.

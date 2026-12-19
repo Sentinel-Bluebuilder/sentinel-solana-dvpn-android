@@ -27,7 +27,7 @@ describe('daemon set', () => {
   beforeEach(() => { applied.length = 0; process.env.DVPN_PLATFORM = 'android'; });
 
   it('refuses --allow-lan values other than true / false (used to become false silently)', async () => {
-    for (const v of ['yes', '1', 'TRUE', 'on']) {
+    for (const v of ['yes', '1', 'on']) { // case is free (boolFlag): TRUE = true
       await expect(run(['set', '--allow-lan', v, '--yes'])).rejects.toBeInstanceOf(UsageError);
     }
     expect(applied).toHaveLength(0);
@@ -44,6 +44,14 @@ describe('daemon set', () => {
     await expect(daemonCmd(parseArgs(['daemon', 'set', '--kill-switch', 'on']), { json: false, print: (h: string) => { lines.push(h); } })).rejects.toBeInstanceOf(NeedsConfirm);
     expect(lines.join('\n')).toMatch(/restart the VPN engine/);
     expect(lines.join('\n')).not.toMatch(/administrator/);
+    expect(applied).toHaveLength(0);
+  });
+});
+
+describe('daemon set --split-apps separators (Agent M KSM10)', () => {
+  beforeEach(() => { applied.length = 0; delete process.env.DVPN_PLATFORM; });
+  it('refuses commas between apps instead of saving one path that names no app', async () => {
+    await expect(run(['set', '--split-mode', 'include', '--split-apps', '/Applications/Firefox.app,/Applications/Safari.app', '--yes'])).rejects.toThrow(/separate apps with ";"/);
     expect(applied).toHaveLength(0);
   });
 });

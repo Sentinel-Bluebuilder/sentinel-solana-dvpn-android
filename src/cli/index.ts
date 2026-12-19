@@ -1,25 +1,28 @@
 // ─── devnet-dvpn CLI ───
 // Same services as the desktop app (src/main, Electron-free), different host.
 //   node out/cli/devnet-dvpn.cjs <command> [...] [--json] [--yes]
-// Exit codes: 0 ok · 1 error · 2 needs --yes · 3 usage.
+// Exit codes: 0 ok, 1 error, 2 needs --yes, 3 usage.
 import path from 'node:path';
 import fs from 'node:fs';
 import { parseArgs, UsageError } from './args';
 import { COMMANDS, NeedsConfirm, type Out } from './commands';
-import { CATALOGUE, GROUP_LABEL, entryFor, unknownFlags } from './catalogue';
+import { GROUP_LABEL, entriesFor, entryFor, unknownFlags } from './catalogue';
+import { isAndroid } from '../shared/is-android';
 import { cliKeyStore } from './keystore';
 import { initRuntime, defaultDataDir } from '../main/runtime';
 import { startDaemonLink, stopDaemonLink, daemonReady } from '../main/daemon/manager';
-import { redact, redactUrls, log } from '../main/logger';
+import { redactUrls, log } from '../main/logger';
 import '../main/ks-title-wire';
-import { rpcUnavailableCopy } from '../core/chain/rpc';
 import { consoleText } from './console-text';
+import { errorOutput } from './error-out';
 
 function resourcesDir(): string {
   if (process.env.DVPN_RESOURCES) return process.env.DVPN_RESOURCES;
   // out/cli/devnet-dvpn.cjs → <repo>/resources ; packaged: <install>/resources
   const candidates = [
     path.resolve(__dirname, '..', '..', 'resources'),
+    // packaged macOS bundle: the app runs from Contents/MacOS, extraResources are in Contents/Resources
+    path.resolve(path.dirname(process.execPath), '..', 'Resources', 'resources'),
     path.join(path.dirname(process.execPath), 'resources', 'resources'), // packaged: extraResources
     path.resolve(path.dirname(process.execPath), 'resources'),
   ];
@@ -30,7 +33,8 @@ function usage(): string {
   const rows: string[] = [];
   for (const [g, label] of Object.entries(GROUP_LABEL)) {
     rows.push(label);
-    for (const e of CATALOGUE.filter((x) => x.group === g)) rows.push(`  ${e.usage}
+    // Q0497: Android leaves out the desktop-only commands and uses its own wording.
+    for (const e of entriesFor(isAndroid()).filter((x) => x.group === g)) rows.push(`  ${e.usage}
       ${e.summary}`);
   }
   return [
@@ -40,7 +44,7 @@ function usage(): string {
     '',
     ...rows,
     '',
-    'Env: DVPN_KEYFILE (use a key file in place), DVPN_DATA_DIR, DVPN_DAEMON_PIPE, DVPN_DAEMON_HOME, DVPN_NO_BRIDGE=1',
+    'Env: DVPN_KEYFILE (use a key file in place), DVPN_DATA_DIR, DVPN_DAEMON_PIPE (Windows) or DVPN_DAEMON_SOCKET (macOS, Linux), DVPN_DAEMON_HOME, DVPN_NO_BRIDGE=1, DVPN_DAEMON_TARGET=host:port (Linux test rigs)',
   ].join('\n');
 }
 
@@ -77,30 +81,46 @@ async function main(): Promise<number> {
     console.warn = (...a: unknown[]): void => log.warn(a.map(String).join(' '));
     console.error = (...a: unknown[]): void => log.error(a.map(String).join(' '));
   }
-  if (cmd.needsDaemon) {
-    startDaemonLink();
-    await daemonReady();
-  }
+  // E-66: a key store that throws while the link starts (macOS Keychain locked over SSH) gets the plain line too.
+  stray = { json, command: name };
+  let linked = false;
   try {
+    if (cmd.needsDaemon) {
+      startDaemonLink();
+      linked = true;
+      await daemonReady();
+    }
     await cmd.run(args, out);
     return 0;
   } catch (err) {
     if (err instanceof NeedsConfirm) return 2;
     // Usage errors echo what was typed: a URL there can carry an API key (the macOS app fuzz: poll reset <url>).
     if (err instanceof UsageError) { process.stderr.write(consoleText(`${redactUrls(err.message)}\n`, process.stderr)); return 3; }
-    const rpc = rpcUnavailableCopy(err);
-    if (rpc) {
-      log.warn('cli command failed on every RPC endpoint', { command: name, err: (err as Error).message });
-      err = Object.assign(new Error(rpc.message), { code: 'rpc-unavailable', action: rpc.action });
-    }
-    const e = err as Error & { code?: string; action?: string | null };
-    if (json) process.stdout.write(JSON.stringify({ ok: false, error: redact(e.message), code: e.code ?? null, action: e.action ?? null }) + '\n');
-    else process.stderr.write(consoleText(`Error: ${redact(e.message)}${e.action ? `\n→ ${e.action}` : ''}\n`, process.stderr));
+    // Q0433/Q0453 (the Linux app): a daemon call's raw gRPC text becomes one plain line (the raw goes to the log).
+    writeError(err, json, name);
     return 1;
   } finally {
-    if (cmd.needsDaemon) stopDaemonLink();
+    if (linked) stopDaemonLink();
   }
 }
 
+/** The command being run, so a rejection nobody awaited is printed the same way (E-66). */
+let stray: { json: boolean; command: string } | null = null;
+function writeError(err: unknown, json: boolean, command: string): void {
+  const o = errorOutput(err, json, command);
+  if (o.stream === 'stdout') process.stdout.write(o.text);
+  else process.stderr.write(consoleText(o.text, process.stderr));
+}
+process.on('unhandledRejection', (err) => {
+  log.error('cli: a promise nobody awaited failed', { err: (err as Error)?.stack ?? String(err) });
+  writeError(err, stray?.json ?? false, stray?.command ?? 'cli');
+  process.exit(1);
+});
+
 // Let grpc-js finish closing its handles first; exiting mid-close trips a libuv assertion on Windows.
-main().then((code) => { process.exitCode = code; setTimeout(() => process.exit(code), 400).unref(); }, (err) => { process.stderr.write(`fatal: ${(err as Error).stack}\n`); process.exit(1); });
+main().then((code) => { process.exitCode = code; setTimeout(() => process.exit(code), 400).unref(); }, (err) => {
+  // E-66: a throw before or around the command (the key store at start-up) is one plain line, never a stack; the stack goes to the log.
+  log.error('cli: failed outside the command', { err: (err as Error)?.stack ?? String(err) });
+  writeError(err, stray?.json ?? process.argv.includes('--json'), stray?.command ?? 'cli');
+  process.exit(1);
+});

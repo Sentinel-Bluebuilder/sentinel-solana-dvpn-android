@@ -1,5 +1,5 @@
 // Q0361/Q0366: the shown-session check only helps if the session poll runs it while a session is
-// shown. Nothing else fails when the job skips it (QA 08e7c241 found the same gap on Mac).
+// shown. Nothing else fails when the job skips it (FMC 08e7c241 found the same gap on Mac).
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';

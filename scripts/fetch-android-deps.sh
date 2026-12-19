@@ -1,5 +1,5 @@
 #!/bin/bash
-# ─── Fetch the protocol programs for the APK (runs on test-host) ───
+# ─── Fetch the protocol programs for the APK (runs on a Linux build machine) ───
 # Usage: bash fetch-android-deps.sh <jniLibs-dir> [lock-out.json]
 # Same versions as the Windows app (build/deps.lock.json). Official Android release builds, checked against the
 # publisher's own digest; where no Android build exists for an ABI (V2Ray x86_64) it is built from

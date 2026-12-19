@@ -14,12 +14,14 @@ import { b58encode } from './b58';
 import { rpcCall, isTransportError, COMMITMENT } from './rpc';
 import { PROGRAM_ID } from './idl';
 import { ProgramError } from './errors';
+import { ShownError, tr } from '../../shared/i18n';
 
 const CU_MARGIN = 1.2; // dvpnctl compute_unit_margin = 20 %
 const CU_FLOOR = 20_000;
 const CU_CEIL = 1_400_000;
 const MAX_PRIORITY_FEE = 100_000; // µ-lamports / CU, dvpnctl's max_priority_fee
 const CONFIRM_TIMEOUT_MS = 60_000;
+const EXPIRY_RECHECK_MS = 2000;
 
 export const ALLOWED_PROGRAMS = [
   PROGRAM_ID,
@@ -103,7 +105,7 @@ export async function confirmSignature(signature: string, lastValidBlockHeight: 
   // round (~8 s; a blockhash lives ~60-90 s). Was 2 reads per 1.5 s. (Same fix as the Linux app f0fe423.)
   // The tx is already sent: a rate-limited or failed READ says nothing about it, so keep polling
   // (slower) until the deadline. Seen 2026-10-21: device setup landed, 2 status reads hit 429,
-  // and the user was told it failed (test-host).
+  // and the user was told it failed (ddv-win-2).
   const started = Date.now();
   let pause = 2000;
   let lastReadError = '';
@@ -112,12 +114,22 @@ export async function confirmSignature(signature: string, lastValidBlockHeight: 
       const st = await rpcCall((c) => c.getSignatureStatuses([signature]), { label: `${label}:status`, attempts: 2, timeoutMs: 8000 });
       const v = st.value[0];
       if (v && (v.confirmationStatus === 'confirmed' || v.confirmationStatus === 'finalized')) {
-        if (v.err) throw new ProgramError({ err: v.err, message: `Transaction ${signature} failed.` });
+        if (v.err) throw new ProgramError({ err: v.err, message: tr('Transaction {signature} failed.', { signature }) });
         return { ok: true, signature, slot: v.slot };
       }
       if (round % 4 === 0) {
         const height = await rpcCall((c) => c.getBlockHeight(COMMITMENT), { label: `${label}:height`, attempts: 2, timeoutMs: 8000 });
-        if (height > lastValidBlockHeight) throw new Error(`${label}: transaction ${signature} expired before confirmation.`);
+        if (height > lastValidBlockHeight) {
+          // CODE-AUDIT L-21 (UI-LEAD): a tx that landed in one of the last valid blocks can still be short of
+          // 'confirmed' here; calling it expired made the user (or a retry) pay again. One more read, with the
+          // history search, after a pause: expired only if the chain still knows nothing of it.
+          await new Promise((r) => setTimeout(r, EXPIRY_RECHECK_MS));
+          const again = (await rpcCall((c) => c.getSignatureStatuses([signature], { searchTransactionHistory: true }), { label: `${label}:status`, attempts: 2, timeoutMs: 8000 })).value[0];
+          if (!again) throw new Error(`${label}: transaction ${signature} expired before confirmation.`);
+          if (again.err) throw new ProgramError({ err: again.err, message: tr('Transaction {signature} failed.', { signature }) });
+          if (again.confirmationStatus === 'confirmed' || again.confirmationStatus === 'finalized') return { ok: true, signature, slot: again.slot };
+          // processed: it is in a block, so keep polling to the deadline ("sent, may still land"), never "expired".
+        }
       }
       pause = 2000;
     } catch (err) {
@@ -142,12 +154,12 @@ export function decodeTx(b64: string): VersionedTransaction {
 export function assertRelayable(tx: VersionedTransaction, owner: PublicKey | string): void {
   const msg = tx.message;
   const keys = msg.staticAccountKeys;
-  if (!keys[0] || !keys[0].equals(new PublicKey(owner))) throw new Error('Signed transaction fee payer does not match your wallet.');
+  if (!keys[0] || !keys[0].equals(new PublicKey(owner))) throw new ShownError('Signed transaction fee payer does not match your wallet.');
   for (const ci of msg.compiledInstructions) {
     const pid = keys[ci.programIdIndex];
-    if (!pid || !ALLOWED_PROGRAMS.includes(pid.toBase58())) throw new Error(`Transaction calls a program the app does not accept: ${pid ? pid.toBase58() : '?'}`);
+    if (!pid || !ALLOWED_PROGRAMS.includes(pid.toBase58())) throw new ShownError('Transaction calls a program the app does not accept: {program}', { program: pid ? pid.toBase58() : '?' });
   }
-  if (msg.addressTableLookups?.length) throw new Error('Address lookup tables are not accepted.');
+  if (msg.addressTableLookups?.length) throw new ShownError('Address lookup tables are not accepted.');
 }
 
 /** Same instructions as `built` (ignoring the compute-budget prefix)? Guards the relay against a swapped tx. */

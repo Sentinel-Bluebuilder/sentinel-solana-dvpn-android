@@ -11,13 +11,25 @@ android {
         applicationId = "network.sentinel.devnetdvpn"
         minSdk = 29 // Android 10: isAlwaysOn / isLockdownEnabled, setHttpProxy, exec from nativeLibraryDir
         targetSdk = 35
-        versionCode = 90
-        versionName = "0.1.4"
+        versionCode = 97
+        versionName = "0.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // -PabiOnly=arm64-v8a: one-ABI APK (Firebase Test Lab phones; the protocol programs make
         // each ABI ~200 MB of native code).
         val abiOnly = providers.gradleProperty("abiOnly").orNull
         ndk { abiFilters += if (abiOnly != null) listOf(abiOnly) else listOf("x86_64", "arm64-v8a") }
+    }
+
+    // The release key comes from the environment (DVPN_KEYSTORE, DVPN_KEYSTORE_PASSWORD, DVPN_KEY_ALIAS,
+    // DVPN_KEY_PASSWORD), never from the repo. Changing the key means everyone reinstalls: the owner's decision.
+    val releaseKeystore: String? = System.getenv("DVPN_KEYSTORE")
+    signingConfigs {
+        if (releaseKeystore != null) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = System.getenv("DVPN_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("DVPN_KEY_ALIAS")
+            keyPassword = System.getenv("DVPN_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
@@ -28,7 +40,8 @@ android {
         release {
             isMinifyEnabled = false
             buildConfigField("boolean", "TEST_HOOKS", "false")
-            signingConfig = signingConfigs.getByName("debug") // owner picks the real key later
+            if (releaseKeystore == null) logger.warn("release build signed with the DEBUG key: set DVPN_KEYSTORE for a real release")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
 

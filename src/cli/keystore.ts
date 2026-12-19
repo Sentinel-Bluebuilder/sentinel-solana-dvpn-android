@@ -10,14 +10,14 @@ import { execFileSync } from 'node:child_process';
 import type { Keypair } from '@solana/web3.js';
 import { keypairFromInput, keypairToJson } from '../core/wallet/keys';
 import type { KeyStore } from '../main/host';
-import { isAndroid, sealSync, unsealSync } from '../main/platform/android-bridge';
+import { isAndroid, sealSync, unsealSync } from '../main/android/android-bridge';
 
 function dpapi(mode: 'protect' | 'unprotect', b64: string): string {
   const op = mode === 'protect' ? 'Protect' : 'Unprotect';
   const script = `Add-Type -AssemblyName System.Security; $b=[Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()); $o=[System.Security.Cryptography.ProtectedData]::${op}($b,$null,'CurrentUser'); [Convert]::ToBase64String($o)`;
   try {
     // stderr piped, not inherited: by default execFileSync also copies it to our console, so the
-    // raw "Exception calling Protect" printed above the plain message (cli191 test-host).
+    // raw "Exception calling Protect" printed above the plain message (cli191 ddv-win-2).
     return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { input: b64, encoding: 'utf8', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
   } catch (err) {
     // A logon without a password (SSH key login, some service accounts) has no DPAPI user
@@ -33,6 +33,7 @@ export function cliKeyStore(dataDir: string, keyfile?: string): KeyStore {
   if (keyfile) {
     return {
       kind: 'keyfile',
+      path: keyfile, // E-18: noWallet() names the missing file
       exists: () => fs.existsSync(keyfile),
       load: (): Keypair | null => (fs.existsSync(keyfile) ? keypairFromInput(fs.readFileSync(keyfile, 'utf8')) : null),
       save() { throw new Error('A --keyfile wallet is read-only. Unset DVPN_KEYFILE to import or create a wallet.'); },

@@ -116,7 +116,7 @@ export function buildNotices(root = ROOT) {
     '',
     'Built on Sentinel. https://sentinel.co',
     '',
-    'This app\'s own code is under the MIT License (LICENSE in its source). The parts below are the',
+    'This app\'s own code is under the Sentinel dVPN License (LICENSE in its source). The parts below are the',
     'property of their authors and are under their own licences; the full texts follow the list.',
     '',
   ];

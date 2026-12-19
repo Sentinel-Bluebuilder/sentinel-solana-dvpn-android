@@ -1,5 +1,5 @@
 #!/bin/bash
-# ─── Build Node.js for Android (runs on test-host) ───
+# ─── Build Node.js for Android (runs on a Linux build machine) ───
 # Usage: bash build-node-android.sh <jniLibs-dir> [abi...]   (default abis: x86_64 arm64-v8a)
 # Node 22 LTS from the official source tarball (checked against SHASUMS256.txt, which is
 # itself GPG-signed by the release team), cross-built with Node's own android-configure

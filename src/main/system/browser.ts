@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { storePath } from '../store';
 import { log } from '../logger';
-import { isAndroid } from '../platform/android-bridge';
+import { isAndroid } from '../android/android-bridge';
+import { ShownError } from '../../shared/i18n';
 
 export type BrowserName = 'edge' | 'chrome';
 export const BROWSERS: BrowserName[] = ['edge', 'chrome'];
@@ -58,5 +59,9 @@ export function launchBrowser(endpoint: string, want?: BrowserName, url = 'https
     log.info('browser launched through the VPN', { browser: name, endpoint });
     return { browser: name, exe, endpoint, profileDir };
   }
-  throw new Error(want ? `${want === 'edge' ? 'Microsoft Edge' : 'Google Chrome'} is not installed on this computer.` : 'Neither Microsoft Edge nor Google Chrome is installed on this computer.');
+  throw want
+    ? new ShownError('{browser} is not installed on this computer.', { browser: BROWSER_TITLES[want] })
+    : new ShownError('Neither Microsoft Edge nor Google Chrome is installed on this computer.');
 }
+
+export const BROWSER_TITLES: Record<BrowserName, string> = { edge: 'Microsoft Edge', chrome: 'Google Chrome' };

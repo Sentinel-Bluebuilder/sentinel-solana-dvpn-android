@@ -7,27 +7,28 @@ import { MODE_STREAM, MODE_VOUCHER } from '../core/chain/idl';
 import { lanRanges } from '../core/net/lan';
 import { tailLog } from '../main/logger';
 import type { Args } from './args';
-import { flag, str, whole, UsageError } from './args';
+import { flag, str, whole, UsageError, requireValues } from './args';
 import { isWalletAddress } from '../core/wallet/keys';
 import { plural, formatPeriod, formatBytes } from '../shared/format';
-import type { Result } from '../shared/types';
+import type { Result, PendingSettlement } from '../shared/types';
 import { snapshot } from '../main/app-state';
-import { isAndroid } from '../main/platform/android-bridge';
-import { refreshWallet, deviceSetup, deviceSetupPlan, send, revokeDeviceAccess, revokeOtherDevice, SERVICE_NOT_STARTED } from '../main/services/wallet';
+import { refreshWallet, deviceSetup, deviceSetupPlan, send, revokeDeviceAccess, revokeOtherDevice, switchWallet, SERVICE_NOT_STARTED } from '../main/services/wallet';
 import { refreshNodes, nodeViews, findNode, toggleFavourite } from '../main/services/nodes';
 import { connect, disconnect, adoptRunningSession, stopOtherConnect } from '../main/services/connection';
 import { clearSystemProxy } from '../main/system/proxy';
 import { readSettlements, runSettlement, withdraw } from '../main/services/settlement';
 import { refreshPlans, refreshSubscriptions, roster, subscribe, closeSub } from '../main/services/plans';
 import { recentNodes, fundChannel, withChainStatus } from '../main/services/activity';
-import { daemon, daemonInfo, registerDevice, detectDevice, deviceRecord, startServiceIfStopped } from '../main/daemon/manager';
+import { daemon, daemonInfo, registerDevice, detectDevice, deviceRecord, deviceHomeGone, startServiceIfStopped, discardHalfFinishedSetup } from '../main/daemon/manager';
 import { DaemonError } from '../core/daemon/client';
 import { getDaemonSettings } from '../main/daemon/settings';
 import { getSettings } from '../main/system/settings';
-import { createWallet, importWallet, logout, ownerAddress, ownerSigner } from '../main/wallet/vault';
+import { createWallet, importWallet, logout, ownerAddress, ownerSigner, noWallet } from '../main/wallet/vault';
+import { createKeyfile } from '../core/wallet/new-keyfile';
 import { discoverNode, probeNode } from '../core/nodes/discovery';
 import { costPreview, priceLabel, type Basis } from '../core/pricing/cost';
-import { tdvpn, sol } from '../core/chain/amounts';
+import { tdvpn, sol, toBaseUnits, toLamports } from '../core/chain/amounts';
+import { clearAgentMarker } from '../main/services/agent-marker';
 import { formatCountdown } from '../core/settlement/settlement';
 import { closeReasonCopy } from '../core/session/state';
 import { testCmd } from './test-cmd';
@@ -36,8 +37,11 @@ import { daemonCmd } from './daemon-cmd';
 import { statusCmd } from './status-cmd';
 import { pollCmd } from './poll-cmd';
 import { splitCmd } from './split-cmd';
-import { splitAndroidCmd } from './split-android-cmd';
-
+import { agentCmd } from './agent-cmd';
+import { splitAndroidCmd } from './android/split-android-cmd';
+import { isAndroid } from '../shared/is-android';
+import { cliActionHint } from './action-hint';
+import { payerNote } from './payer';
 const SPLIT_HELP = 'status | apps [--search TEXT] (desktop: change it with daemon set --split-*) | show | set all|include|exclude [package…] | routes all|include|exclude [address…] (Android)';
 import { historyCmd, qualityCmd, rpcCmd, settingsCmd, proxyCmd } from './info-cmd';
 import { leftoverTunnels } from '../main/system/tunnels';
@@ -71,10 +75,45 @@ const basisOf = (a: Args): Basis => {
 };
 
 /** Balances, or a clear error when a wallet exists but the read failed (null means both otherwise). */
+/**
+ * `device register <address> [--home <dir>]`: the form that works without administrator rights (it reads no key
+ * file). The address comes from this computer's device record, else the running service's device, else a placeholder.
+ */
+/**
+ * One `settle list` line. rc.3.1 F1: the list now holds every device's deposits (engine readSettlements); a row
+ * another device opened names it, and an open one that device can still spend says how to refund it (settle run
+ * skips it unless named). Exported for tests.
+ */
+export function settleRow(s: PendingSettlement & { device?: string; unverified?: boolean }): string {
+  const ready = s.readyAt ? `  ready in ${formatCountdown(s.readyAt - Date.now() / 1000)}` : '';
+  const dev = s.device ? `  (device ${s.device.length > 12 ? `${s.device.slice(0, 4)}…${s.device.slice(-4)}` : s.device})` : '';
+  const open = s.unverified ? `  open on another device: settle run --channel ${s.channel} --yes refunds it` : '';
+  return `${s.channel}  ${s.status.padEnd(7)} refundable ${tdvpn(s.refundable)}${ready}${dev}${open}`;
+}
+
+/** "This computer" / "This phone" (Q0497: Android reads as a phone). */
+function here(cap: 'This' | 'this'): string {
+  return `${cap} ${isAndroid() ? 'phone' : 'computer'}`;
+}
+
+export function registerByAddress(home?: string): string {
+  const addr = deviceRecord()?.device || daemonInfo().device || '<device address>';
+  return `devnet-dvpn device register ${addr}${home ? ` --home ${home}` : ''}`;
+}
+
+/**
+ * E-18 / M9: "no wallet" as an error. A --keyfile / DVPN_KEYFILE file that is gone is 'keyfile-missing' with vault's
+ * sentence (restore it; a new wallet holds none of the funds), so `wallet show` and the reads exit 1, not 0.
+ */
+export function walletMissingError(): Error & { code: string } {
+  const w = noWallet();
+  return Object.assign(new Error(w.code === 'keyfile-missing' ? w.error : 'No wallet. Run "wallet create" or "wallet import <file>".'), { code: w.code });
+}
+
 export async function walletRead(): Promise<NonNullable<Awaited<ReturnType<typeof refreshWallet>>>> {
   const w = await refreshWallet();
   if (w) return w;
-  if (!ownerAddress()) throw new Error('No wallet. Run "wallet create" or "wallet import <file>".');
+  if (!ownerAddress()) throw walletMissingError();
   throw new Error(`Could not read the balances of ${ownerAddress()} right now (network or RPC busy). Try again in a moment.`);
 }
 
@@ -82,10 +121,22 @@ export async function walletRead(): Promise<NonNullable<Awaited<ReturnType<typeo
 const wallet: Cmd = async (a, o) => {
   const sub = a._[1] ?? 'show';
   if (sub === 'show') {
-    if (!ownerAddress()) { o.print('No wallet. Run "wallet create" or "wallet import <file>".', { wallet: null }); return; }
+    if (!ownerAddress()) {
+      if (noWallet().code === 'keyfile-missing') throw walletMissingError(); // M9: exit 1, the file is named
+      o.print('No wallet. Run "wallet create" or "wallet import <file>".', { wallet: null });
+      return;
+    }
     const w = await walletRead();
     o.print(`Address    ${w.owner}\nSOL        ${sol(w.ownerLamports)}\ntDVPN      ${tdvpn(w.ownerTdvpn)}\nRefundable ${tdvpn(w.userBalance)}\nApproved   ${tdvpn(w.delegated)} (shared by all devices)`, w);
   } else if (sub === 'create') {
+    // Q0490: --keyfile / DVPN_KEYFILE naming a file that does not exist yet = make a NEW key file there (no keyring needed).
+    const kf = str(a, 'keyfile') ?? process.env.DVPN_KEYFILE;
+    if (kf && !fs.existsSync(kf)) {
+      confirm(a, o, `Create a new wallet key file at ${kf} (readable by this account only).`);
+      const k = createKeyfile(kf);
+      o.print(`Created ${k.address}\nKey file ${k.path}: it is the only key to this wallet, so keep a copy somewhere safe.\nUse it with --keyfile ${k.path} or DVPN_KEYFILE.`, k);
+      return;
+    }
     confirm(a, o, 'Create a new wallet on this computer and show its 24-word recovery phrase once.');
     const r = createWallet();
     o.print(`Created ${r.address}\nWrite these 24 words down. They are shown once:\n${r.mnemonic}`, r);
@@ -111,6 +162,8 @@ ${qr}Devnet SOL: https://faucet.solana.com/`, { address: addr });
     if (!isWalletAddress(to)) throw new UsageError(`"${to}" is not a Solana wallet address.`);
     const amt = (k: string): number => { const v = str(a, k); const n = v === undefined ? 0 : Number(v); if (!Number.isFinite(n) || n < 0) throw new UsageError(`--${k} must be a positive number`); return n; };
     if (amt('tdvpn') === 0 && amt('sol') === 0) throw new UsageError('Give --tdvpn N and/or --sol N.');
+    // CODE-AUDIT U-24: Number() takes 1e3 and 0x10; send() parses with toBaseUnits / toLamports, which refuse them. Same check, before --yes.
+    parsedOrUsage(() => { if (str(a, 'tdvpn') !== undefined) toBaseUnits(str(a, 'tdvpn')!); if (str(a, 'sol') !== undefined) toLamports(str(a, 'sol')!); });
     const parts = [amt('tdvpn') ? `${str(a, 'tdvpn')} tDVPN` : '', amt('sol') ? `${str(a, 'sol')} SOL` : ''].filter(Boolean).join(' and ');
     confirm(a, o, `Send ${parts} to ${to} on Solana devnet.`);
     const r = await send({ to, tdvpn: str(a, 'tdvpn'), sol: str(a, 'sol'), confirmed: true });
@@ -133,7 +186,12 @@ const device: Cmd = async (a, o) => {
     let pk = a._[2];
     if (!pk) {
       const d = await detectDevice(str(a, 'home'));
-      if (!d.ok || !d.device) throw new Error(d.error ?? 'could not read the device key');
+      if (!d.ok || !d.device) {
+        // Windows live run (E-55): the service's keys folder is admin-only, so reading it fails in a normal terminal,
+        // while the address form needs no admin. Name that form, the address filled in when this computer knows it.
+        const e = registerByAddress(str(a, 'home'));
+        throw Object.assign(new Error(`${(d.error ?? 'Could not read the device key.').replace(/ Enter its address instead\.$/, '')} Pass the device address instead (no administrator needed): ${e}`), { code: 'device-key-unreadable', action: e });
+      }
       pk = d.device;
     }
     registerDevice(pk, owner, str(a, 'home'));
@@ -144,6 +202,11 @@ const device: Cmd = async (a, o) => {
     const p = await deviceSetupPlan(allowance);
     need(p);
     if (!p.data!.steps.length) {
+      // On chain all set, but the service folder this device lives in is gone (Q0431, the Linux app TLX 0.1.15): say so and the way
+      // out, before starting a service with no home (systemd then creates it empty, and install loops on it).
+      // Platform export on every OS (null when the home is present or the OS has no such folder).
+      const gone = sub === 'setup' ? deviceHomeGone() : null;
+      if (gone) throw new Error(gone);
       const svc = sub === 'setup' ? await startServiceIfStopped() : undefined;
       o.print(`Device already set up for that allowance.${svc === 'started' ? ' VPN service started.' : svc === 'no-right' || svc === 'failed' ? `\n${SERVICE_NOT_STARTED}` : ''}`, { steps: [], service: svc });
       return;
@@ -153,7 +216,7 @@ const device: Cmd = async (a, o) => {
     const r = await deviceSetup(allowance);
     need(r);
     const svc = await startServiceIfStopped();
-    o.print(`Device ready. ${r.data ?? ''}${svc === 'no-right' || svc === 'failed' ? `\n${SERVICE_NOT_STARTED}` : ''}`, { signature: r.data, service: svc });
+    o.print(`Device ready.${r.data ? ` Transaction: ${r.data}.` : ''}${svc === 'no-right' || svc === 'failed' ? `\n${SERVICE_NOT_STARTED}` : svc === 'no-service' ? `\n${NO_SERVICE_NOTE}` : ''}`, { signature: r.data, service: svc, ...(svc === 'no-service' ? { serviceNote: NO_SERVICE_NOTE } : {}) });
   } else if (sub === 'revoke' && str(a, 'device')) {
     // Another device of this wallet (gap #95): a computer that is gone, its key lost.
     const other = str(a, 'device')!;
@@ -168,10 +231,33 @@ const device: Cmd = async (a, o) => {
     const r = await revokeDeviceAccess();
     need(r);
     o.print(`Removed. ${r.data}`, { signature: r.data });
+  } else if (sub === 'switch') {
+    // E-55: set this computer up for the loaded wallet (the one in device.json keeps its deposits, refundable).
+    const owner = ownerAddress();
+    if (!owner) throw walletMissingError();
+    const recorded = deviceRecord()?.owner;
+    if (!recorded) throw new Error(`${here('This')} is not set up for any wallet yet: run "device setup --yes" instead.`);
+    if (recorded === owner) { o.print(`${here('This')} is already set up for ${owner}: nothing to switch.`, { switched: false, owner }); return; }
+    // rc.3.1 F2 (Windows run): each switch makes a new device and leaves its fee float on the old one. Sentence from UI-ENGINE.
+    confirm(a, o, `Switch ${here('this')} from ${recorded} to ${owner}. This sets ${here('this')} up as a new device for the loaded wallet, which pays about 0.05 SOL of fee float for it. About 0.05 SOL of fee float stays on the previous device and cannot be sent back yet. Deposits made with the previous device stay refundable: settle list shows them.`, { from: recorded, to: owner, floatSol: '0.05' });
+    const r = await switchWallet(owner, recorded, '0', true);
+    if (r) throw Object.assign(new Error(r.error), { code: r.code ?? 'switch-failed', ...(r.action ? { action: cliActionHint(r.action, r.error) } : {}) });
+    o.print(`${here('This')} is now set up for ${owner}.`, { switched: true, from: recorded, owner });
+  } else if (sub === 'discard-setup') {
+    // E-55: a half-finished setup / wallet switch the engine names ("or: devnet-dvpn device discard-setup --yes").
+    confirm(a, o, `Remove the half-finished device setup on ${here('this')} (a set-up device is never touched).`);
+    const { removed } = discardHalfFinishedSetup();
+    o.print(removed.length ? `Removed:\n${removed.map((f) => `  ${f}`).join('\n')}` : 'Nothing to remove.', { removed });
   } else throw new UsageError(`unknown: device ${sub}`);
 };
 
 // ─── nodes ───
+// Added beside the raw prices in `nodes list --json` (fresh-agent test: "base units with no unit field").
+// device setup before daemon install (blind round 2: a bare "no-service" in the JSON).
+export const NO_SERVICE_NOTE = 'The VPN service is not installed yet: next, run "daemon install --yes".';
+
+export const PRICE_UNIT = 'pricePerGb and pricePerHour are tDVPN base units (1 tDVPN = 1000000), per GB and per hour; "0" = not offered';
+
 const nodes: Cmd = async (a, o) => {
   const sub = a._[1] ?? 'list';
   if (sub === 'list') {
@@ -183,7 +269,14 @@ const nodes: Cmd = async (a, o) => {
     const p = str(a, 'protocol');
     if (p) list = list.filter((n) => n.protocolNames.includes(p));
     if (str(a, 'sort') === 'price') list.sort((x, y) => Number(BigInt(x.pricePerGb) - BigInt(y.pricePerGb)));
-    o.print(list.map((n) => `${n.probe?.ok ? 'up  ' : n.listingFresh ? 'down' : 'gone'}  ${n.address}  ${n.countryCode.padEnd(2)} ${priceLabel(n.pricePerGb, 'per_gb').padEnd(18)} ${priceLabel(n.pricePerHour, 'per_hour').padEnd(18)} ${n.protocolNames.join(',')}${n.probe && !n.probe.ok ? `  (${n.probe.error})` : ''}`).join('\n') || 'No nodes.', list);
+    // --limit N: the first N after the filters and the sort (blind round 2: --online --json was 26 KB on one line).
+    const lim = str(a, 'limit');
+    if (lim !== undefined) {
+      const n = Number(lim);
+      if (!Number.isInteger(n) || n < 1) throw new UsageError('nodes list --limit N   (N = a whole number, 1 or more)');
+      list = list.slice(0, n);
+    }
+    o.print(list.map((n) => `${n.probe?.ok ? 'up  ' : n.listingFresh ? 'down' : 'gone'}  ${n.address}  ${n.countryCode.padEnd(2)} ${priceLabel(n.pricePerGb, 'per_gb').padEnd(18)} ${priceLabel(n.pricePerHour, 'per_hour').padEnd(18)} ${n.protocolNames.join(',')}${n.probe && !n.probe.ok ? `  (${n.probe.error})` : ''}`).join('\n') || 'No nodes.', list.map((n) => ({ ...n, priceUnit: PRICE_UNIT })));
   } else if (sub === 'show' || sub === 'probe') {
     const addr = a._[2];
     if (!addr) throw new UsageError(`nodes ${sub} <node>`);
@@ -212,12 +305,14 @@ const cost: Cmd = async (a, o) => {
   if (!n) throw new UsageError('cost <node> [--basis per_gb|per_hour] [--units N]');
   const basis = basisOf(a);
   const c = costPreview(n, basis, whole(a, 'units', basis === 'per_gb' ? getSettings().defaultGb : getSettings().defaultHours, 1, 1000));
-  o.print(c.available ? `Deposit ${c.escrowText} for ${c.units} ${basis === 'per_gb' ? 'GB' : 'h'}. ${c.feeText}. Unused deposit is refunded after settlement.` : `This node does not sell ${basis}.`, c);
+  o.print(c.available ? `Deposit ${c.escrowText} for ${c.units} ${basis === 'per_gb' ? 'GB' : 'h'}. ${c.feeText}. Unused deposit is refunded automatically.` : `This node does not sell ${basis}.`, c);
 };
 
 const connectCmd: Cmd = async (a, o) => {
   const node = a._[1];
   if (!node) throw new UsageError('connect <node> [--basis] [--units N] [--plan <subscription>] --yes');
+  // E-21 (money): `--plan` with nothing after it read as "no plan" and paid a deposit.
+  requireValues(a, ['plan', 'basis', 'units']);
   // Inputs first: a bad value is a usage error before anything runs (linux edge: --units 0 --yes paid for 1 unit).
   whole(a, 'units', 1, 1, 1000);
   await adoptRunningSession();
@@ -229,6 +324,8 @@ const connectCmd: Cmd = async (a, o) => {
     const units = whole(a, 'units', basis === 'per_gb' ? getSettings().defaultGb : getSettings().defaultHours, 1, 1000);
     const subAddr = str(a, 'plan');
     let subscription: { provider: string; subscription: string } | undefined;
+    // CODE-AUDIT U-23: the deposit this prompt showed; connect() refuses a higher fresh price ('price-changed', nothing paid).
+    let shownEscrow: string | undefined;
     if (subAddr) {
       const s = (await refreshSubscriptions()).find((x) => x.address === subAddr);
       if (!s) throw new Error('You do not hold that subscription.');
@@ -238,11 +335,17 @@ const connectCmd: Cmd = async (a, o) => {
       const n = await discoverNode(node);
       if (!n) throw new Error('No such node.');
       const c = costPreview(n, basis, units);
-      confirm(a, o, `Connect to ${node}: deposit up to ${c.escrowText} (${units} ${basis === 'per_gb' ? 'GB' : 'h'}), unused part refunded after settlement.`, c);
+      shownEscrow = c.escrow;
+      confirm(a, o, `Connect to ${node}: deposit up to ${c.escrowText} (${units} ${basis === 'per_gb' ? 'GB' : 'h'}), unused part refunded automatically.`, c);
+      // E-1 (Windows rc2, the testing team): connect() decides the first permission and the limit raise from snapshot().wallet,
+      // null in a fresh CLI process, so the raise was skipped and the preflight refused. Read it first, as agent up does.
+      await refreshWallet();
     }
-    const r = await connect({ node, basis, units, confirmed: true, subscription, switch: flag(a, 'switch') });
+    const r = await connect({ node, basis, units, confirmed: true, subscription, switch: flag(a, 'switch'), ...(shownEscrow ? { shownEscrow } : {}) });
     need(r);
-    o.print(`Connected. Session ${r.data!.id}  ${r.data!.service}${r.data!.proxyEndpoint && !isAndroid() ? `  SOCKS ${r.data!.proxyEndpoint}` : ''}`, r.data);
+    // E-27: name the wallet that paid (from the deposit account); say so when it is not the loaded one.
+    const paid = payerNote(r.data!.payer, ownerAddress());
+    o.print(`Connected. Session ${r.data!.id}  ${r.data!.service}${r.data!.proxyEndpoint && !isAndroid() ? `  SOCKS ${r.data!.proxyEndpoint}` : ''}${paid ? `\n${paid}` : ''}`, { ...r.data, payerNote: paid }); // Android: internal to the VPN
     if (flag(a, 'follow')) await follow(o);
   } catch (err) {
     // With another VPN on, a failed connect is usually caused by that VPN (rival-d9: the network
@@ -266,7 +369,17 @@ function follow(o: Out): Promise<void> {
   });
 }
 
-const disconnectCmd: Cmd = async (_a, o) => {
+// Exported for `agent down` (agent-cmd.ts), which runs it as is.
+/** Run an amount parser; its error ('"1e3" is not a tDVPN amount…') becomes a usage error (exit 3, before --yes). */
+function parsedOrUsage(check: () => unknown): void {
+  try {
+    check();
+  } catch (err) {
+    throw new UsageError((err as Error).message);
+  }
+}
+
+export const disconnectCmd: Cmd = async (_a, o) => {
   await adoptRunningSession();
   if (!snapshot().session) {
     // DC1: a connect still running in another window (paying its deposit) is stopped, not ignored.
@@ -282,10 +395,10 @@ const disconnectCmd: Cmd = async (_a, o) => {
   }
   if (!snapshot().session) {
     // The session may be gone already (service restarted, node closed it) while the system proxy we
-    // set for it is still on: put it back here too (no-op when we never set it). the macOS app matrix adopt v2ray.
-    await clearSystemProxy();
+    // set for it is still on: put it back here too. the macOS app matrix adopt v2ray. Also one left with no backup (Q0281).
+    await clearSystemProxy({ orphan: true });
     // A dead session keeps the kill switch until StopSession (kss151). On (= persist) keeps it until Restore network (kdp173).
-    if (getDaemonSettings().settings.killSwitch === 'persist') { o.print('No active session. The kill switch is On, so it keeps the internet blocked until you reconnect or run "daemon restore-network".', { ok: true, session: null, killSwitchReleased: false }); return; }
+    if (getDaemonSettings().settings.killSwitch === 'persist') { o.print('No active session. The kill switch may still be blocking the internet: if "quality ip" shows no address, run "daemon restore-network" to lift it for now; "daemon set --kill-switch off --yes" stops it coming back.',{ ok: true, session: null, killSwitchReleased: false }); return; }
     let released = false;
     try { released = (await daemon().stopSession('')).killSwitchReleased; } catch (err) {
       if (!(err instanceof DaemonError) || err.kind !== 'not-found') throw err;
@@ -296,7 +409,11 @@ const disconnectCmd: Cmd = async (_a, o) => {
   const paidByDeposit = !!snapshot().session?.channel; // plan (ticket) sessions have no deposit
   const r = await disconnect();
   need(r);
-  o.print(paidByDeposit ? 'Disconnected. Run "settle run --yes" to close the deposit and get the unused part back.' : 'Disconnected.', r);
+  clearAgentMarker(); // after a successful disconnect only (agent down runs this too): the app drops 'Agentic connection is on'
+  // Stands alone (fresh-agent test: "the app" and "a day" were unclear). The START of a refund comes from the app
+  // (per hour at session end, per GB after SETTLE_AFTER_MS) or settle run; dvpnd's 10-min sweep only finishes closes
+  // past the 7200 s grace (connect-5e, sentinel-dvpnd channel.go closeChannels). This CLI command starts none.
+  o.print(paidByDeposit ? 'Disconnected. The unused part of the deposit is refunded once its close is started: by the Devnet dVPN desktop app if it is running (a per-hour deposit 10 minutes after the session ends, a per-GB one after a day unused, so a reconnect can still use it), or now with "settle run --yes". A per-GB deposit then waits about 2 hours before it can be closed; run "settle run --yes" again then. "settle list" shows where each one is.' : 'Disconnected.', r);
 };
 
 const sessions: Cmd = async (a, o) => {
@@ -308,7 +425,8 @@ const sessions: Cmd = async (a, o) => {
     const ch = a._[2];
     const amt = str(a, 'tdvpn');
     if (!ch || !amt) throw new UsageError('channels fund <channel> --tdvpn N --yes');
-    confirm(a, o, `Add ${amt} tDVPN to deposit ${ch}. Unused deposit is refunded after settlement.`);
+    parsedOrUsage(() => toBaseUnits(amt)); // CODE-AUDIT U-25: refused before --yes, as fundChannel would after it
+    confirm(a, o, `Add ${amt} tDVPN to deposit ${ch}. Unused deposit is refunded automatically.`);
     const r = await fundChannel(ch, amt);
     need(r);
     o.print(`Topped up. ${r.data}`, { signature: r.data });
@@ -350,7 +468,8 @@ const plans: Cmd = async (a, o) => {
     const plan = (await refreshPlans()).find((p) => p.address === a._[2]);
     if (!plan) throw new UsageError('plans subscribe <plan> --yes');
     confirm(a, o, `Subscribe for ${tdvpn(plan.price)} tDVPN, paid now. Cancelling later refunds nothing.`, plan);
-    const r = await subscribe({ plan: plan.address, confirmed: true });
+    // CODE-AUDIT E11: the price printed above is the most paid; a higher one is refused ('price-changed', nothing paid).
+    const r = await subscribe({ plan: plan.address, confirmed: true, shownPrice: plan.price });
     need(r);
     o.print(`Subscribed. ${r.data!.subscription}  ${r.data!.signature}`, r.data);
   } else if (sub === 'subscriptions') {
@@ -371,16 +490,26 @@ const settle: Cmd = async (a, o) => {
   const sub = a._[1] ?? 'list';
   // --device <address>: another device of this wallet whose permission is removed (gap #95).
   const other = str(a, 'device');
+  // readSettlements() is [] with no wallet (settlement.ts, kept for the app's background refresh): without this a user
+  // whose wallet is not in the CLI vault is told "Nothing to settle." while deposits are open (connect-5e, ddv3-dvw-proof).
+  if ((sub === 'list' || sub === 'run' || sub === 'withdraw') && !ownerAddress()) {
+    throw walletMissingError();
+  }
   if (sub === 'list') {
     const l = await readSettlements(other);
-    o.print(l.map((s) => `${s.channel}  ${s.status.padEnd(7)} refundable ${tdvpn(s.refundable)}${s.readyAt ? `  ready in ${formatCountdown(s.readyAt - Date.now() / 1000)}` : ''}`).join('\n') || 'Nothing to settle.', l);
+    o.print(l.map(settleRow).join('\n') || 'Nothing to settle.', l);
   } else if (sub === 'run') {
     const l = (await readSettlements(other)).filter((s) => s.status === 'open' || s.status === 'ready');
     const only = str(a, 'channel') ? [str(a, 'channel')!] : undefined;
     confirm(a, o, `Settle ${only ? 1 : l.length} deposit(s)${other ? ` of device ${other}` : ''} now and withdraw refunds to your wallet.`, { pending: l });
     const r = await runSettlement(only, other);
     need(r);
-    o.print(r.data!.length ? `Done: ${r.data!.join(', ')}` : 'Nothing was due.', { signatures: r.data });
+    // Blind round 2: say what is still closing, when it is ready and what to run then, not only the signatures.
+    const closing = (await readSettlements(other)).filter((s) => s.status === 'closing');
+    const head = r.data!.length ? `Done. Transactions (${r.data!.length}): ${r.data!.join(', ')}.` : 'Nothing was due.';
+    const rows = closing.map((s) => `Still closing: ${s.channel}, refundable ${tdvpn(s.refundable)} tDVPN${s.readyAt ? `, ready in ${formatCountdown(s.readyAt - Date.now() / 1000)}` : ''}.`);
+    const next = closing.length ? 'Next: run "settle run --yes" again once it is ready; it closes it and moves the refund to your wallet. "settle list" shows the time left.' : null;
+    o.print([head, ...rows, ...(next ? [next] : [])].join('\n'), { signatures: r.data, stillClosing: closing.map((s) => ({ channel: s.channel, refundable: s.refundable, readyAt: s.readyAt })), next });
   } else if (sub === 'withdraw') {
     confirm(a, o, 'Move your refundable balance back to your wallet.');
     const r = await withdraw();
@@ -407,12 +536,14 @@ export const COMMANDS: Record<string, { run: Cmd; help: string; needsDaemon?: bo
   logs: { run: logs, help: '[--lines N] app log (secrets redacted)' },
   status: { run: statusCmd, help: 'wallet, device, daemon and session at a glance', needsDaemon: true },
   wallet: { run: wallet, help: 'show | receive | create | import <file|-> | send --to A [--tdvpn N] [--sol N] | logout' },
-  device: { run: device, help: 'show | plan [--allowance N] | setup [--allowance N] | register [pubkey] (reads it from the service home if omitted) | revoke' },
-  daemon: { run: daemonCmd, help: 'version | doctor | dns-check [--dns handshake|cloudflare|ip,ip] | drivers | repair-drivers | init | install | settings | set [--kill-switch off|on|persist] [--dns handshake|cloudflare|ip,ip] [--allow-lan true] [--basis] [--escrow tDVPN] [--prepay-mb N] [--prepay-minutes N] [--rpc URL] [--rpc-ws URL] | restore-network', needsDaemon: true },
+  device: { run: device, help: 'show | plan [--allowance N] | setup [--allowance N] | register [pubkey] (reads it from the service home if omitted) | revoke | switch --yes (this device to the loaded wallet) | discard-setup --yes (a half-finished setup)' },
+  daemon: { run: daemonCmd, help: 'version | doctor | dns-check [--dns handshake|cloudflare|ip,ip] | drivers | repair-drivers | init | install | migrate [--legacy-dvpnd PATH] | settings | set [--kill-switch off|on|persist] [--dns handshake|cloudflare|ip,ip] [--allow-lan true] [--whole-device true|false] [--split-mode off|include|exclude] [--split-apps PATH;PATH|none] [--split-routes IP-or-CIDR,...|none] [--basis] [--escrow tDVPN] [--prepay-mb N] [--prepay-minutes N] [--rpc URL] [--rpc-ws URL] | restore-network | uninstall', needsDaemon: true },
   nodes: { run: nodes, help: 'list [--online] [--country DE] [--protocol wireguard] [--sort price] [--no-probe] | show <node> | fav <node> | recent' },
   cost: { run: cost, help: '<node> [--basis per_gb|per_hour] [--units N]' },
   connect: { run: connectCmd, help: '<node> [--basis] [--units N] [--plan <subscription>] [--switch] [--follow]', needsDaemon: true },
   disconnect: { run: disconnectCmd, help: 'stop the session (deposit stays open until settled)', needsDaemon: true },
+  // the agent tools: three commands for an AI agent, built only on the calls above (agent-cmd.ts).
+  agent: { run: agentCmd, help: 'up [--protocol P] [--country CC] [--node N] [--basis per_gb|per_hour] [--units N] [--plan S] [--max-price N] --yes | down --yes | status', needsDaemon: true },
   sessions: { run: sessions, help: 'daemon sessions', needsDaemon: true },
   channels: { run: sessions, help: 'daemon channels | fund <channel> --tdvpn N', needsDaemon: true },
   tickets: { run: sessions, help: 'daemon plan tickets', needsDaemon: true },
@@ -424,11 +555,11 @@ export const COMMANDS: Record<string, { run: Cmd; help: string; needsDaemon?: bo
   rpc: { run: rpcCmd, help: 'state | set <url> [url...]' },
   settings: { run: settingsCmd, help: 'get | set key=value ... | reset --yes (favourites and RPC endpoints kept)' },
   proxy: { run: proxyCmd, help: 'status | on (needs a V2Ray/Xray session) | off | browser [--browser edge|chrome] [--url U]', needsDaemon: true },
-  // Android chooses apps and addresses in the VPN service (split-android-cmd); desktop through dvpnd.
+  // Android chooses apps and addresses in the VPN service (android/split-android-cmd); desktop through dvpnd.
   // One help text for both: the desktop forms (status, daemon set --split-*) and the Android ones.
   split: isAndroid()
     ? { run: splitAndroidCmd, help: SPLIT_HELP }
     : { run: splitCmd, help: SPLIT_HELP, needsDaemon: true },
   poll: { run: pollCmd, help: 'show | set <job>=<seconds> … | reset [job…] | run [job…] | watch [--seconds N] [--hidden]' },
-  test: { run: testCmd, help: 'plan <node…>|--online | run <node…>|--online [--max-spend N] | stop | history | show [run-id] [--compare] | export [run-id] [--out f]', needsDaemon: true },
+  test: { run: testCmd, help: 'servers | plan <server…>|--online [filters] | run <server…>|--online [filters] [--limit N] | run --resume | stop | history | show [run-id] [--compare] | export [run-id] [--out f]', needsDaemon: true },
 };

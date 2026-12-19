@@ -8,7 +8,7 @@
 //        [rpc] [tx]), per-service files <dir>/<service>/config.toml, key "operator" in <dir>/keys,
 //        and the service written by `sentinel-dvpnd service install` (socket group sentinel-dvpn).
 // Facts from sentinel-go-sdk/daemon/instance/instance.go and sentinel-dvpnd/cmd/sentinel-dvpnd
-// (init.go, service.go, systemd.go) on fork-cb33-1-rc (b036236). Pure functions: no fs, no process.
+// (init.go, service.go, systemd.go) on fork-cb33-1-ddv19 (b036236). Pure functions: no fs, no process.
 //
 // The ONE table every app uses (client instance c0: dvpnd has no default, `--instance` is required,
 // and c0 is the first client tag; folders are named after ProductName "sentinel-dvpn", only the
@@ -29,7 +29,7 @@
 export type Goos = 'linux' | 'darwin' | 'win32';
 
 // ─── Protocol bits (node accounts' `protocols` mask) ───
-// cb33 CHANGED the table (sentinel-go-sdk <proto>/<proto>.go protocolBit on fork-cb33-1-rc):
+// cb33 CHANGED the table (sentinel-go-sdk <proto>/<proto>.go protocolBit on fork-cb33-1-ddv19):
 //   wireguard 1<<0, v2ray 1<<1, openvpn 1<<2, amneziawg 1<<3, xray 1<<4, hysteria2 1<<5.
 // Before cb33 it was xray 4, openvpn 8, hysteria2 16, amneziawg 32: reading a cb33 node with that table
 // mislabels 4 of the 6 protocols (and the app dials the wrong service).
@@ -99,7 +99,7 @@ export const firewallObject = (tag = CLIENT_INSTANCE): string => `${PRODUCT_NAME
 /** Tag.EnvPath (Linux): the EnvironmentFile the systemd unit reads. */
 export const serviceEnvFile = (tag = CLIENT_INSTANCE): string => `/etc/${PRODUCT_NAME}/${checkTag(tag)}.env`;
 
-// ─── Android row ───
+// ─── Android row (#34; carried by the Linux app from the shared layout f0bde887) ───
 const trimSlash = (dir: string): string => dir.replace(/\/+$/, '');
 /** The c0 home inside the app's files dir (Context.filesDir). */
 export const androidInstanceDir = (filesDir: string, tag = CLIENT_INSTANCE): string => `${trimSlash(filesDir)}/${PRODUCT_NAME}/${checkTag(tag)}`;
@@ -121,6 +121,7 @@ const at = (home?: string): string[] => ['--instance', CLIENT_INSTANCE, ...(home
 
 /** Make a client instance in `home` (reuses a key already in <home>/keys; --new-key would replace it). */
 export const initArgs = (home: string, owner: string): string[] => ['init', ...at(home), '--owner', owner, '--plain-key'];
+/** `sentinel-dvpnd key list` (the daemon binary's own key command, main.go NewKeyCmd; --instance/--home are global). */
 export const keyListArgs = (home?: string): string[] => ['key', 'list', ...at(home)];
 /** The long-running daemon (on Android the app's VPN service runs this itself). */
 export const runArgs = (home: string): string[] => ['run', ...at(home)];

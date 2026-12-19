@@ -4,6 +4,7 @@
 // resources/bin/pipe-bridge.exe as the user: it dials the daemon with the exact
 // rights the pipe grants and re-serves it on a per-user pipe, printing
 // "ready <path>". gRPC goes over that pipe. The bridge exits when our stdin closes.
+import { levelFromSeverity, type CheckLevel } from '../../shared/check-level';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,10 +15,15 @@ import type { DaemonInfo } from '../../shared/types';
 import { readJson, writeJson } from '../store';
 import { runElevated, type ElevatedResult } from '../system/elevate';
 import { log } from '../logger';
+import { writeConfigAtomic } from './atomic-write';
 import { getHost } from '../host';
 import { daemonLinkCopy } from '../../core/daemon/link-copy';
-import { carrySettings, readToml, renderServiceConfig, TUN_SERVICES } from '../../core/daemon/config';
-import { isAndroid, bridgeCall } from '../platform/android-bridge';
+import {
+  linkFault, OS_STATE_UNKNOWN, serviceViewFor,
+  type LinkFault, type OsServiceState, type ServiceFacts, type ServiceView,
+} from '../../core/daemon/service-state';
+import { carrySettings, patchToml, readToml, renderServiceConfig, TUN_SERVICES } from '../../core/daemon/config';
+import { isAndroid, bridgeCall } from '../android/android-bridge';
 import { carrySettingsInto } from '../../core/daemon/config';
 import { CONFIG_FILE, KEYS_DIR, LEGACY_DEVICE_KEY, OPERATOR_KEY, doctorArgs, initArgs, keyListArgs, operatorKey } from '../../core/daemon/layout';
 
@@ -61,8 +67,63 @@ const emit = (): void => { for (const l of listeners) l(); };
 
 export function daemonInfo(): DaemonInfo {
   const d = readJson<DeviceRecord | null>(DEVICE_FILE, null);
-  return { ...info, home: d?.home ?? null, device: d?.device ?? null };
+  return { ...info, home: d?.home ?? null, device: d?.device ?? null, service: serviceNow() };
 }
+
+// ─── Service state (the Windows app 7e1f303, UI pass rows 119-142), Android facts ───
+// The shared table (core/daemon/service-state.ts) turns facts into one title, one sentence, one action.
+// Android has no OS service to ask (no sc.exe, no launchd): the VPN engine is a process the app's Kotlin
+// side runs and restarts, so `installed` and `running` stay unknown, and a missing engine socket reads
+// "off" (action start = restart the engine, fixService below). Never "not installed": that sentence
+// names a desktop install a phone does not have. Each engine (re)start opens the 60 s "starting" grace.
+let lastFault: LinkFault = 'unknown';
+const osState: OsServiceState = { ...OS_STATE_UNKNOWN };
+let startedAt: number | null = null;
+let transitionProbe: () => boolean = () => false;
+/** services/service-transition.ts tells the link whether a restart is in progress (it imports this module). */
+export function setTransitionProbe(fn: () => boolean): void { transitionProbe = fn; }
+
+export function serviceFacts(): ServiceFacts {
+  let transition = false;
+  try { transition = transitionProbe(); } catch (err) { log.warn('service state: the restart check failed', { err: (err as Error).message }); }
+  return {
+    answered: info.reachable, networkOk: info.networkOk, transition,
+    installed: osState.installed, running: osState.running, startPending: osState.startPending,
+    link: info.reachable ? 'none' : info.bridge === 'error' ? 'helper-missing' : lastFault,
+    startedAgoMs: startedAt === null ? null : Date.now() - startedAt,
+  };
+}
+
+/** The service's state now: one title, one sentence, one action. */
+export function serviceNow(): ServiceView { return serviceViewFor(serviceFacts()); }
+
+/** The engine was just asked to (re)start: link failures inside the grace read "starting". */
+export function noteServiceStarting(): void { startedAt = Date.now(); }
+
+/** A link attempt failed: remember how (the state comes from this, never from the wording). */
+function noteLinkFault(raw: string): void { lastFault = linkFault(raw); }
+
+// ─── Retry speed (row 121) ───
+// Someone is looking at the app or waiting on a button: a waiting re-attach runs now (reattachSoon), instead of
+// after the 2/4/8 s backoff. Android keeps its own link (direct dial + one-miss heartbeat), so this only
+// shortens the wait; it does not change the backoff.
+let watching = false;
+let watchers = 0;
+/** The WebView is visible (true) or the app is in the background (false). */
+export function setLinkWatching(v: boolean): void {
+  const was = watching || watchers > 0;
+  watching = v;
+  if (v && !was && !info.reachable) reattachSoon();
+}
+/** Run `fn` with the fast retry on (Connect, Restore network, Diagnostics waiting for the engine). */
+export async function withLinkWatch<T>(fn: () => Promise<T>): Promise<T> {
+  watchers += 1;
+  if (watchers === 1 && !watching && !info.reachable) reattachSoon();
+  try { return await fn(); } finally { watchers -= 1; }
+}
+
+/** True from the moment the app closes its own link (quit): a link going down then is not a service restart. */
+export function linkStopping(): boolean { return stopping; }
 
 export function deviceRecord(): DeviceRecord | null {
   return readJson<DeviceRecord | null>(DEVICE_FILE, null);
@@ -151,8 +212,10 @@ function scheduleRestart(): void {
   backoffMs = Math.min(backoffMs * 2, 30_000);
 }
 
+let attachedTarget: string | null = null;
 async function attach(target: string): Promise<void> {
   detach();
+  attachedTarget = target;
   client = new DaemonClient(target, protoPath());
   try {
     const v = await client.getVersion();
@@ -165,6 +228,7 @@ async function attach(target: string): Promise<void> {
     startHeartbeat(target);
   } catch (err) {
     info.reachable = false;
+    noteLinkFault((err as Error).message);
     info.error = daemonLinkCopy((err as Error).message);
     log.warn('daemon attach failed', { err: (err as Error).message, retryInMs: backoffMs });
     // The bridge is still up but the service did not answer (busy starting, slow machine). Without
@@ -201,6 +265,7 @@ function startHeartbeat(target: string): void {
         heartbeatMisses = 0;
         stopHeartbeat();
         info.reachable = false;
+        noteLinkFault((err as Error).message);
         info.error = daemonLinkCopy((err as Error).message);
         emit();
         scheduleReattach(target);
@@ -215,8 +280,10 @@ function stopHeartbeat(): void {
 }
 
 let reattachTimer: NodeJS.Timeout | null = null;
+let reattachTarget: string | null = null;
 function scheduleReattach(target: string): void {
   if (reattachTimer || stopping) return;
+  reattachTarget = target;
   const wait = backoffMs;
   backoffMs = Math.min(backoffMs * 2, 30_000);
   reattachTimer = setTimeout(() => {
@@ -224,6 +291,52 @@ function scheduleReattach(target: string): void {
     if (!stopping && !info.reachable) void attach(target);
   }, wait);
   reattachTimer.unref?.(); // a one-shot CLI run must still exit (Android dials dvpnd directly)
+}
+
+/** Agent M Mac T3 r6 (the Windows app 1b591b0): during a service restart the backoff (2 s, 4 s, ...) left the app unattached ~4 s after
+ *  the service was ready, and the restarting banner stayed that much longer. The transition guard calls this
+ *  each second while the link is down: a WAITING retry runs now (one already in flight is left alone). */
+let verifying = false;
+export function reattachSoon(): void {
+  if (stopping) return;
+  // DVPN-WIN tr-kill-down r51 (the Windows app 3af3c39): a transition that began on an event (the session stream dropped)
+  // while the link still read up waited for missed heartbeats before the link read down, so the cap ran long.
+  // While a transition runs, a link that reads up is asked again now.
+  if (info.reachable) {
+    const c = client;
+    if (!c || verifying) return;
+    verifying = true;
+    c.getVersion().then(
+      () => { verifying = false; },
+      (err: Error) => {
+        verifying = false;
+        if (client !== c || !info.reachable || stopping) return;
+        log.warn('daemon did not answer during a service transition', { err: err.message });
+        stopHeartbeat();
+        info.reachable = false;
+        noteLinkFault(err.message);
+        info.error = daemonLinkCopy(err.message);
+        emit();
+        if (attachedTarget) scheduleReattach(attachedTarget);
+      },
+    );
+    return;
+  }
+  if (reattachTimer && reattachTarget) {
+    clearTimeout(reattachTimer); reattachTimer = null;
+    backoffMs = 2000;
+    void attach(reattachTarget);
+  } else if (restartTimer) {
+    clearTimeout(restartTimer); restartTimer = null;
+    backoffMs = 2000;
+    startDaemonLink();
+  }
+}
+
+/** Agent M (Mac, the Windows app 470bac7): which service files run an older copy than this app ships. Android: the engine
+ *  ships inside the APK and runs from nativeLibraryDir, so an app update always runs the new copy. */
+export function serviceStaleNames(): string[] {
+  return [];
 }
 
 export function networkMatches(v: Pick<DaemonVersion, 'programId' | 'mint'>): boolean {
@@ -261,7 +374,7 @@ export function relinkDaemon(): void {
 
 // ─── Doctor (F1.6) ───
 // dvpnd reports advisories as OK=true with a Detail (e.g. a protocol binary missing): that is a warning.
-export interface DoctorCheck { name: string; ok: boolean; level: 'ok' | 'warn' | 'fail'; detail: string }
+export interface DoctorCheck { name: string; ok: boolean; level: CheckLevel; detail: string }
 /** dvpnd's real advisories (OK=true + Detail): a protocol program or adapter missing, plan delegate. */
 const ADVISORY = /^(service_|delegate$)/;
 
@@ -272,8 +385,6 @@ export function parseDoctorRows(json: string, opts: { android?: boolean } = {}):
   return rows.map((r) => {
     const ok = (r.ok ?? r.OK) === true;
     const name = String(r.name ?? r.Name ?? '?');
-    // cb33 adds severity (ok / warning / error; ok is false exactly for error): a warning row is ok but a warning.
-    const sev = String(r.severity ?? '');
     let detail = String(r.detail ?? r.Detail ?? '');
     // Android: WireGuard and AmneziaWG run inside dvpnd on the phone's VPN interface, so dvpnd's
     // Linux checks for wg / awg programs and the amneziawg module do not apply (D-A2).
@@ -281,16 +392,20 @@ export function parseDoctorRows(json: string, opts: { android?: boolean } = {}):
       return { name, ok, level: 'ok', detail: 'Built in on Android (runs inside the VPN engine).' };
     }
     // dvpnd prints a raw `dvpnctl grant open-grant …` command here; say it in the app's words (idea from the Linux app).
-    if ((name === 'grant' || name === 'mandate') && !ok) detail = 'This device has no spending permission yet. Set it up: Wallet → Update device setup, or devnet-dvpn device setup --yes.';
+    // the Windows app 7e1f303 words ("spending limit", the Wallet button is "Set spending limit"); "device" for "computer" on a phone.
+    if (name === 'grant' && !ok) detail = 'This device has no spending limit yet. Set one: Wallet → Set spending limit, or devnet-dvpn device setup --yes.';
     // The kill-switch row is OK with a status note; "nothing held" is the normal state, not a warning
     // (owner's laptop 2026-10-22 showed it as "!").
-    if (name === 'kill_switch' && ok) {
-      if (/no persisted kill switch/i.test(detail)) detail = 'Nothing held: internet is not blocked.';
-      // cb33 says it itself (severity); older builds only in the text
-      const warn = sev ? sev === 'warning' : /unpinned|unusable|leftover/i.test(detail);
-      return { name, ok, level: warn ? 'warn' : 'ok', detail };
-    }
-    return { name, ok, level: !ok ? 'fail' : sev === 'warning' || (detail && ADVISORY.test(name)) ? 'warn' : 'ok', detail };
+    if (name === 'kill_switch' && ok && /no persisted kill switch/i.test(detail)) detail = 'Nothing held: internet is not blocked.';
+    // cb33 rows carry a severity (ok = severity != "error"): it decides. Its normal kill-switch note
+    // ("belongs to the running daemon's session; checks run unpinned") is severity ok, and a real
+    // leftover says "left over" (two words), so text matching got both wrong. FLX, Linux port.
+    const sev = typeof r.severity === 'string' ? r.severity.toLowerCase() : null;
+    // Q0547: 'skip' = needs the service's rights, checked by the service at its start (grey, never ✓ or ✗).
+    if (sev) return { name, ok, level: levelFromSeverity(sev, ok), detail };
+    // Pre-cb33 daemons: no severity.
+    if (name === 'kill_switch' && ok) return { name, ok, level: /unpinned|unusable|leftover/i.test(detail) ? 'warn' : 'ok', detail };
+    return { name, ok, level: !ok ? 'fail' : detail && ADVISORY.test(name) ? 'warn' : 'ok', detail };
   });
 }
 
@@ -414,7 +529,7 @@ async function verifyInstalled(): Promise<ElevatedResult> {
 }
 
 /** Elevated: move the staged home into ProgramData and run it as the dvpnd service. Call after device setup. */
-export async function installService(): Promise<{ ok: boolean; error?: string }> {
+export async function installService(_stagedHome?: string): Promise<{ ok: boolean; error?: string; data?: { relogin: boolean } }> {
   const rec = deviceRecord();
   if (!rec) return { ok: false, error: 'Initialise the device first.' };
   if (isAndroid()) return restartAndroidDaemon();
@@ -483,6 +598,7 @@ export function registerDevice(device: string, owner: string, home = DEFAULT_DAE
 
 /** Ask the app to restart dvpnd (new config or a fresh grant), then re-attach. */
 export async function restartAndroidDaemon(): Promise<{ ok: boolean; error?: string }> {
+  noteServiceStarting(); // the link going down meanwhile reads "starting", not "off"
   try {
     const r = await bridgeCall({ op: 'daemonRestart' });
     if (!r.ok) return { ok: false, error: r.error ?? 'The app could not restart its VPN engine.' };
@@ -589,7 +705,7 @@ function carryIntoCb33(home: string, from: string): void {
   try {
     const root = fs.readFileSync(rootOld, 'utf8');
     const client = fs.existsSync(clientOld) ? fs.readFileSync(clientOld, 'utf8') : root;
-    fs.writeFileSync(into, carrySettingsInto({ root, client }, fs.readFileSync(into, 'utf8')), { encoding: 'utf8', mode: 0o600 });
+    writeConfigAtomic(into, carrySettingsInto({ root, client }, fs.readFileSync(into, 'utf8'))); // Q0544
     log.info('settings carried to the new device home', { from });
   } catch (err) {
     log.warn('could not carry settings to the new device home; dvpnd defaults stay', { from, error: (err as Error).message });
@@ -641,8 +757,27 @@ function initAndroidDevice(exe: string, owner: string): Promise<InitResult> {
     writeJson(DEVICE_FILE, { device: r.device, home, owner, at: Date.now() } satisfies DeviceRecord);
     log.info('device initialised', { device: r.device });
     if (carryFrom) carryIntoCb33(home, carryFrom);
+    killSwitchOffOnFreshHome(home, carryFrom);
     return r;
   });
+}
+
+/**
+ * Q0507 (release blocker, same rule as the desktop): dvpnd init writes kill_switch = 'on', and the first
+ * save of any engine setting turns that into 'persist', so a fresh install ran the kill switch "On"
+ * without the user choosing it. A fresh home (nothing carried: no earlier engine home, no wallet-switch
+ * home) gets 'off'; the user turns it on from the Kill switch page. A carried home keeps its value
+ * (a carried 'on' still becomes persist, Q0426). Reused and restored homes never reach this.
+ */
+export function killSwitchOffOnFreshHome(home: string, carriedFrom: string | null): void {
+  if (carriedFrom) return;
+  const target = path.join(home, CONFIG_FILE);
+  try {
+    writeConfigAtomic(target, patchToml(fs.readFileSync(target, 'utf8'), 'network', 'kill_switch', 'off')); // Q0544
+    log.info('new install: kill switch off until the user turns it on (Q0507)');
+  } catch (err) {
+    log.warn('could not set the kill switch off for a new install', { error: (err as Error).message });
+  }
 }
 
 /** `sentinel-dvpnd init --instance c0 --home <home>`: the key's public key (an existing key in <home>/keys is reused). */
@@ -668,14 +803,16 @@ function runAndroidInit(exe: string, home: string, owner: string): Promise<InitR
  * runs again). Move the key, init the c0 home on it (same public key, so its grant and deposits stay),
  * carry the settings and point the record at the new home. 'none' = nothing to do.
  */
-export async function upgradeAndroidHomeOnStart(): Promise<'none' | 'moved' | 'failed'> {
+export async function upgradeAndroidHomeOnStart(): Promise<'none' | 'moved' | 'repaired' | 'failed'> {
   if (!isAndroid()) return 'none';
   const rec = deviceRecord();
   const home = DEFAULT_DAEMON_HOME;
   if (!rec?.owner) return 'none';
   if (fs.existsSync(path.join(home, CONFIG_FILE))) {
     if (rec.home !== home && homeOwner(home) === rec.owner) writeJson(DEVICE_FILE, { ...rec, home } satisfies DeviceRecord);
-    return 'none';
+    // Q0544: an empty config (the phone stopped mid-write) is rewritten here, before the daemon link.
+    const fixed = await repairEmptyAndroidConfig();
+    return fixed === 'repaired' ? 'repaired' : fixed === 'failed' ? 'failed' : 'none';
   }
   const from = migrateAndroidHome(home, rec.owner);
   if (!from) return 'none';
@@ -693,4 +830,138 @@ export async function upgradeAndroidHomeOnStart(): Promise<'none' | 'moved' | 'f
   writeJson(DEVICE_FILE, { ...rec, home, at: Date.now() } satisfies DeviceRecord);
   log.info('engine home upgraded to cb33 on start', { device: r.device, home });
   return 'moved';
+}
+
+/**
+ * Q0544 (DIR): Android owns its dvpnd home, so an empty config.toml (the phone stopped while it was being
+ * written) is repaired here, never by a reinstall (a new key would strand the old key's deposits). The empty
+ * file is moved aside (the supervisor then waits for a config instead of crash-looping), `init` renders the
+ * defaults on the SAME key in <home>/keys, and the key is checked against the device record: a different key
+ * is never kept (the empty file is put back and the app keeps saying so). Kill switch off as on a fresh
+ * install (Q0507). 'none' = no record or not empty.
+ */
+export async function repairEmptyAndroidConfig(): Promise<'none' | 'repaired' | 'failed'> {
+  if (!isAndroid()) return 'none';
+  const rec = deviceRecord();
+  if (!rec?.owner || !rec.device) return 'none';
+  const home = rec.home || DEFAULT_DAEMON_HOME;
+  const file = path.join(home, CONFIG_FILE);
+  let text: string;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    log.warn('engine config not readable; no repair', { err: (err as Error).message });
+    return 'none';
+  }
+  if (text.trim()) return 'none';
+  const aside = `${file}.empty-${Date.now()}`;
+  fs.renameSync(file, aside);
+  const r = await runAndroidInit(dvpndPath(), home, rec.owner);
+  if (!r.ok || r.device !== rec.device) {
+    log.error('empty engine config: init did not give back this phone\'s key; left as it was', { recorded: rec.device, got: r.device, err: r.error });
+    if (r.ok) fs.rmSync(file, { force: true }); // a config for another key is never kept
+    if (!fs.existsSync(file)) fs.renameSync(aside, file);
+    return 'failed';
+  }
+  killSwitchOffOnFreshHome(home, null);
+  log.info('empty engine config rewritten with the defaults on the same key (Q0544)', { device: r.device, aside });
+  return 'repaired';
+}
+
+// ─── Platform exports the shared code calls (Android answers) ───
+/** Windows pipe grant: dvpnd runs inside this app on Android, so the app can always reach it. */
+export async function grantPipeAccess(): Promise<{ ok: boolean; error?: string }> {
+  return { ok: true };
+}
+
+/** Windows: an installer update waits for the service. Android updates through the Play/APK install itself. */
+export function installPending(): boolean {
+  return false;
+}
+
+// ─── Wallet switch (rc.4 E-55, Android) ───
+// The shared wallet code (services/wallet.ts) asks for a scratch folder, a staged key, a commit and a
+// half-finished-setup check. On a phone the engine home is the app's own files and initAndroidDevice already
+// keeps the old wallet's home (`<home>.prev-<time>`, restored when that wallet is loaded again), so there is no
+// separate scratch folder and no staged install to leave half done:
+//  - switchHome() is the one engine home; installService() on Android only restarts dvpnd on it.
+//  - stageSwitchDevice() runs the Android init (which keeps the old home, so the first wallet's deposits stay
+//    settleable) and returns the new device key.
+//  - halfFinishedSetup() is always false, so the Diagnostics button never shows; discard removes nothing.
+export function switchHome(): string {
+  return DEFAULT_DAEMON_HOME;
+}
+
+export function pendingSwitch(): { device: string; owner: string; at: number } | null {
+  return null;
+}
+
+export async function stageSwitchDevice(owner: string): Promise<{ ok: boolean; device?: string; error?: string }> {
+  const r = await initDevice(owner);
+  return r.ok && r.device ? { ok: true, device: r.device } : { ok: false, error: r.error };
+}
+
+/** The service runs the switched key (Android: dvpnd restarted on the new home): record it. */
+export function commitSwitch(s: { device: string; owner: string; at: number }): void {
+  writeJson(DEVICE_FILE, { device: s.device, home: DEFAULT_DAEMON_HOME, owner: s.owner, at: Date.now() } satisfies DeviceRecord);
+  log.info('wallet switch done', { device: s.device, owner: s.owner });
+}
+
+export function halfFinishedSetup(_loaded: string | null): boolean {
+  return false;
+}
+
+/** The snapshot's view of the device record for the loaded wallet (AppSnapshot.deviceOwner / halfFinishedSetup). */
+export function deviceStateFor(loaded: string | null): { deviceOwner: string | null; halfFinishedSetup: boolean } {
+  try {
+    return { deviceOwner: deviceRecord()?.owner ?? null, halfFinishedSetup: halfFinishedSetup(loaded) };
+  } catch (err) {
+    log.warn('device state unreadable', { err: (err as Error).message });
+    return { deviceOwner: null, halfFinishedSetup: false };
+  }
+}
+
+/** Nothing half done can exist on Android (no staging home, no scratch folder). */
+export function discardHalfFinishedSetup(): { removed: string[] } {
+  return { removed: [] };
+}
+
+/** There is no service to remove on Android: the VPN engine is part of the app. */
+export async function uninstallService(): Promise<{ ok: boolean; error?: string; code?: string }> {
+  return { ok: false, error: 'The VPN engine is part of this app; uninstall the app to remove it.', code: 'not-supported' };
+}
+
+/** Linux Q0431: the recorded service home is gone. Android keeps its home in the app's own files: never. */
+export function deviceHomeGone(): string | null {
+  return null;
+}
+
+/** Desktop: an install's admin step is running. Android has no install step. */
+export const serviceInstallRunning = (): boolean => false;
+
+export interface FixResult { ok: boolean; error?: string; code?: string; data?: { did: string; state: string } }
+
+/**
+ * The one service button (IPC DAEMON_INIT step 'fix', the Windows app 7e1f303). On Android every action has one answer:
+ * the app restarts its own VPN engine (restartAndroidDaemon: the Kotlin side stops and starts it, then the
+ * link waits up to a minute for it to answer). No administrator step and no install exist on a phone.
+ * starting / restarting: nothing to press, wait for it.
+ */
+export async function fixService(): Promise<FixResult> {
+  const v = serviceNow();
+  log.info('service fix', { state: v.state, action: v.action });
+  if (v.state === 'ready') return { ok: true, data: { did: 'none', state: v.state } };
+  const done = (did: string): FixResult => {
+    const now = serviceNow();
+    return now.state === 'ready' ? { ok: true, data: { did, state: now.state } } : { ok: false, error: now.sentence, code: now.code ?? 'daemon-unavailable', data: { did, state: now.state } };
+  };
+  if (v.action === null) {
+    reattachSoon();
+    const until = Date.now() + 30_000;
+    while (!info.reachable && Date.now() < until) await new Promise((res) => setTimeout(res, 500));
+    return done('wait');
+  }
+  const r = await restartAndroidDaemon();
+  if (!r.ok) return { ok: false, error: r.error ?? v.sentence, code: 'service-start-failed', data: { did: 'restart', state: serviceNow().state } };
+  return done('restart');
 }

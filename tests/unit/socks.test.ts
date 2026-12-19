@@ -113,7 +113,7 @@ describe('probe endpoint (Android)', () => {
     };
     net.Socket.prototype.connect = spy as typeof real;
     try {
-      const r = await publicIp(3000, undefined, { tunnelOnly: true });
+      const r = await publicIp(3000, undefined, [], { tunnelOnly: true });
       expect('error' in r && r.error).toMatch(/No tunnel to measure through/);
       expect(direct).toBe(0);
     } finally {
@@ -127,6 +127,6 @@ describe('probe endpoint (Android)', () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const src = readFileSync(join(__dirname, '../../src/main/scheduler.ts'), 'utf8');
-    expect(src).toMatch(/publicIp\(6000, socks, \{ tunnelOnly: isAndroid\(\) && sid !== null \}\)/);
+    expect(src).toMatch(/publicIp\(6000, socks, avoid, \{ tunnelOnly: isAndroid\(\) && sid !== null \}\)/);
   });
 });

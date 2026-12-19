@@ -10,7 +10,7 @@ const src = fs.readFileSync(path.join(__dirname, '../../src/cli/status-cmd.ts'),
 describe('status internet probe', () => {
   it('uses the core TCP-only reachability check', () => {
     expect(src).toMatch(/from '\.\.\/core\/quality\/reachability'/);
-    expect(src).toMatch(/internetReachable\(getRpcUrls\(\)\)/);
+    expect(src).toMatch(/internetReachable\(getRpcUrls\(\)[,)]/); // options (a timeout) allowed
   });
 
   it('fetches no outside site itself', () => {

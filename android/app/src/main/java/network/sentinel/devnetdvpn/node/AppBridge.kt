@@ -215,7 +215,7 @@ class AppBridge(private val ctx: Context, private val restartDaemon: () -> Unit)
 
     private companion object {
         const val TAG = "ddv-app-bridge"
-        const val KEY_ALIAS = "test-host"
+        const val KEY_ALIAS = "ddv-wallet-v1"
         const val TRANSFORM = "AES/GCM/NoPadding"
         const val IV_LEN = 12
     }

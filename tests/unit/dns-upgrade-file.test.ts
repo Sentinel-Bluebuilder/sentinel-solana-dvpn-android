@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readToml, upgradeClientDns } from '../../src/core/daemon/config';
+import { dnsModesFor, readToml, upgradeClientDns, validateSettings } from '../../src/core/daemon/config';
 import { DNS_PRESETS } from '../../src/core/daemon/dns-presets';
 
 // Q0365: a phone set up before Q0267 kept the 2-server Handshake list in dvpnd's own file (Settings
@@ -25,5 +25,15 @@ describe('saved DNS list in the dvpnd file', () => {
     expect(upgradeClientDns(client("['103.196.38.38']"))).toBeNull();
     expect(upgradeClientDns(client("['103.196.38.38', '103.196.38.39', '8.8.8.8']"))).toBeNull();
     expect(upgradeClientDns("basis = 'per_gb'\n")).toBeNull();
+  });
+});
+
+describe('DNS modes per OS (Android row)', () => {
+  it("Android offers only 'vpn' (the VpnService interface) and 'none'", () => {
+    expect(dnsModesFor('android')).toEqual(['vpn', 'none']);
+  });
+  it("shared validation accepts 'vpn' (an Android config parsed on any OS)", () => {
+    const s = { killSwitch: 'persist', basis: 'per_gb', dnsServers: ['1.1.1.1'], dnsMode: 'vpn', escrow: '1', prepayBytes: '0', prepaySeconds: '0', allowLan: false, rpcUrl: 'https://api.devnet.solana.com', rpcWsUrl: 'wss://api.devnet.solana.com' } as Parameters<typeof validateSettings>[0];
+    expect(() => validateSettings(s, { skipRpc: true })).not.toThrow();
   });
 });

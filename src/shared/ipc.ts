@@ -7,6 +7,7 @@ export const IPC = {
   APP_INFO: 'app:info',
   OPEN_EXTERNAL: 'app:open-external',
   COPY: 'app:copy',
+  PROTECT_SCREEN: 'app:protect-screen',
   // readonly
   STATE_SNAPSHOT: 'state:snapshot',
   NODES_LIST: 'nodes:list',
@@ -31,8 +32,6 @@ export const IPC = {
   RECENT_NODES: 'nodes:recent',
   NODE_TEST_PLAN: 'node-test:plan',
   NODE_TEST_HISTORY: 'node-test:history',
-  SPLIT_GET: 'split:get',
-  SPLIT_APPS: 'split:apps',
   APPS_LIST: 'apps:list',
   DNS_PROBE: 'dns:probe',
   SETTLE_LIST: 'settle:list',
@@ -45,8 +44,6 @@ export const IPC = {
   HISTORY_EXPORT: 'history:export',
   PROXY_SET: 'proxy:set',
   PROXY_BROWSER: 'proxy:browser',
-  SPLIT_SET: 'split:set',
-  SPLIT_ROUTES_SET: 'split:routes',
   WALLET_CREATE: 'wallet:create',
   WALLET_IMPORT: 'wallet:import',
   WALLET_IMPORT_FILE: 'wallet:import-file',
@@ -57,6 +54,8 @@ export const IPC = {
   DAEMON_INIT: 'daemon:init',
   RESTORE_NETWORK: 'daemon:restore-network',
   DRIVERS_REPAIR: 'drivers:repair',
+  SERVICE_UNINSTALL: 'daemon:uninstall',
+  DISCARD_SETUP: 'device:discard-setup',
   // spend
   CONNECT: 'session:connect',
   DISCONNECT: 'session:disconnect',
@@ -69,6 +68,12 @@ export const IPC = {
   CHANNEL_FUND: 'channel:fund',
   SEND: 'wallet:send',
   NODE_TEST_RUN: 'node-test:run',
+  // Android's per-app / per-address split (the VPN service applies it, not dvpnd). Handled only by the
+  // Android main (src/android); the desktop screens never call them (SplitTunnel routes to its desktop page).
+  SPLIT_GET: 'split:get',
+  SPLIT_APPS: 'split:apps',
+  SPLIT_SET: 'split:set',
+  SPLIT_ROUTES_SET: 'split:routes',
 } as const;
 
 export type IpcChannel = typeof IPC[keyof typeof IPC];
@@ -78,6 +83,7 @@ export const TIERS: Record<IpcChannel, Tier> = {
   [IPC.APP_INFO]: 'ui',
   [IPC.OPEN_EXTERNAL]: 'ui',
   [IPC.COPY]: 'ui',
+  [IPC.PROTECT_SCREEN]: 'ui',
   [IPC.STATE_SNAPSHOT]: 'readonly',
   [IPC.NODES_LIST]: 'readonly',
   [IPC.NODES_REFRESH]: 'readonly',
@@ -102,8 +108,6 @@ export const TIERS: Record<IpcChannel, Tier> = {
   [IPC.RECENT_NODES]: 'readonly',
   [IPC.NODE_TEST_PLAN]: 'readonly',
   [IPC.NODE_TEST_HISTORY]: 'readonly',
-  [IPC.SPLIT_GET]: 'readonly',
-  [IPC.SPLIT_APPS]: 'readonly',
   [IPC.APPS_LIST]: 'readonly',
   [IPC.DNS_PROBE]: 'readonly',
   [IPC.SETTLE_LIST]: 'readonly',
@@ -115,8 +119,6 @@ export const TIERS: Record<IpcChannel, Tier> = {
   [IPC.HISTORY_EXPORT]: 'local',
   [IPC.PROXY_SET]: 'local',
   [IPC.PROXY_BROWSER]: 'local',
-  [IPC.SPLIT_SET]: 'local',
-  [IPC.SPLIT_ROUTES_SET]: 'local',
   [IPC.WALLET_CREATE]: 'local',
   [IPC.WALLET_IMPORT]: 'local',
   [IPC.WALLET_IMPORT_FILE]: 'local',
@@ -126,6 +128,8 @@ export const TIERS: Record<IpcChannel, Tier> = {
   [IPC.DAEMON_INIT]: 'privileged',
   [IPC.RESTORE_NETWORK]: 'privileged',
   [IPC.DRIVERS_REPAIR]: 'privileged',
+  [IPC.SERVICE_UNINSTALL]: 'privileged',
+  [IPC.DISCARD_SETUP]: 'local',
   [IPC.CONNECT]: 'spend',
   [IPC.DISCONNECT]: 'spend',
   [IPC.DEVICE_SETUP]: 'spend',
@@ -137,6 +141,10 @@ export const TIERS: Record<IpcChannel, Tier> = {
   [IPC.CHANNEL_FUND]: 'spend',
   [IPC.SEND]: 'spend',
   [IPC.NODE_TEST_RUN]: 'spend',
+  [IPC.SPLIT_GET]: 'readonly',
+  [IPC.SPLIT_APPS]: 'readonly',
+  [IPC.SPLIT_SET]: 'local',
+  [IPC.SPLIT_ROUTES_SET]: 'local',
 };
 
 /** Main → renderer push events. */
@@ -146,6 +154,8 @@ export const EVENTS = {
   PROBE: 'evt:probe',
   TOAST: 'evt:toast',
   NODE_TEST: 'evt:node-test',
+  /** Driver repair progress lines (macOS Homebrew installs run for minutes to an hour). */
+  DRIVERS: 'evt:drivers',
   /** Main asks the window to show a screen (the tray's "Connect again…" opens Home). */
   GO: 'evt:go',
 } as const;

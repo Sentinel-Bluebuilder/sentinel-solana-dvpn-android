@@ -24,7 +24,7 @@ export function logFile(): string | null {
 const URL_USERINFO_RE = /((?:https?|wss?):\/\/)[^\s/?#@'"]+@/gi;
 
 // A key in the URL path (an RPC gate puts its token there: https://host/c/<token>/) is a credential
-// too; same rule as redactUrl in core/chain/rpc.ts: a path segment of 20+ key characters (QA-M6).
+// too; same rule as redactUrl in core/chain/rpc.ts: a path segment of 20+ key characters (FMC-M6).
 const URL_PATH_RE = /((?:https?|wss?):\/\/[^\s/?#'"]+)(\/[^\s?#'"]*)/gi;
 const PATH_KEY_RE = /^[A-Za-z0-9_-]{20,}$/;
 

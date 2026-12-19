@@ -7,7 +7,7 @@ administrator prompt, and every protocol is ready. Nothing is downloaded at inst
 
 | Step | What happens | Where |
 |---|---|---|
-| Welcome + license | our MIT license, then every bundled component's license and source link | `build/license.txt` (generated) |
+| Welcome + license | our license (Sentinel dVPN License), then every bundled component's license and source link | `build/license.txt` (generated) |
 | Install folder | default `C:\Program Files\Devnet dVPN`, changeable; per-machine | NSIS `perMachine` |
 | Files | app, `dvpnd.exe`, `pipe-bridge.exe`, V2Ray / Xray / Hysteria2 binaries, driver MSIs, PowerShell helpers | `resources\resources\` |
 | VPN drivers | WireGuard 1.1.1, AmneziaWG 3.1.0, OpenVPN 2.6.23 + "OpenVPN Wintun" adapter, installed silently if missing | `install-deps.ps1` |

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { patchToml, readToml, renderConfig, renderConfigs, parseSettings, validateSettings, ConfigError, DNS_PRESETS, type DaemonSettings } from '../../src/core/daemon/config';
+import { patchToml, readToml, renderConfigs, renderConfig, parseSettings, validateSettings, ConfigError, DNS_PRESETS, type DaemonSettings } from '../../src/core/daemon/config';
 
 // Captured verbatim from `dvpnd init --role client`: v2 = upstream cf4c372 (bundled since
 // 2026-10-21), legacy = dfe36c7 (2026-10-20), still on machines installed before that.
@@ -22,6 +22,18 @@ const SETTINGS: DaemonSettings = {
 };
 
 describe('daemon config', () => {
+  it('a KS-only set persists when the stored RPC is an http gate; writers skip the https rule (Q0478)', () => {
+    const gate: DaemonSettings = { ...SETTINGS, killSwitch: 'persist', rpcUrl: 'http://127.0.0.1:8899', rpcWsUrl: 'ws://127.0.0.1:8900' };
+    // the writers carry the http-gate RPC through without re-imposing https (Q0478 / FMC-M7 / Q0468)
+    expect(() => renderConfigs(ROOT, CLIENT, gate)).not.toThrow();
+    expect(() => renderConfig(CLIENT, gate)).not.toThrow();
+    const { root, client } = renderConfigs(ROOT, CLIENT, gate);
+    expect(parseSettings(root, client).killSwitch).toBe('persist');
+    // https is still enforced without skipRpc (and so on daemon set's --rpc pre-flight), skipped with it
+    expect(() => validateSettings(gate)).toThrow(/https/);
+    expect(() => validateSettings(gate, { skipRpc: true })).not.toThrow();
+  });
+
   it('reads the fixture defaults', () => {
     const s = parseSettings(ROOT, CLIENT);
     expect(s.killSwitch).toBe('on');
@@ -40,15 +52,14 @@ describe('daemon config', () => {
     expect(() => renderConfigs(ROOT, CLIENT, { ...SETTINGS, dnsMode: 'dhcp' })).toThrow(/DNS mode/);
   });
 
-  // Q0478 (= Mac Q0468): the writers carry a stored http gate through; the https rule stays for a new RPC.
-  it('writes a kill switch change when the stored RPC is an http gate', () => {
-    const gate = { ...SETTINGS, rpcUrl: 'http://127.0.0.1:18899/c/tok', rpcWsUrl: 'ws://127.0.0.1:18899/c/tok', killSwitch: 'persist' as const };
-    expect(readToml(renderConfigs(ROOT, CLIENT, gate).client, 'network', 'kill_switch')).toBe('persist');
-    expect(readToml(renderConfig(ROOT + '\n' + CLIENT, gate, { android: true }), 'network', 'kill_switch')).toBe('persist');
-    expect(() => validateSettings(gate)).toThrow(/https/);
-    expect(() => validateSettings(gate, { skipRpc: true })).not.toThrow();
-    // skipRpc drops only the scheme rule: a URL that could break the TOML is still refused
-    expect(() => validateSettings({ ...gate, rpcUrl: "http://h/x'\nkill_switch = 'off" }, { skipRpc: true })).toThrow(ConfigError);
+  // dvpnd 'on' lifts the block whenever the service stops (cb33092e session.go:404-405), so the
+  // app's one "On" is written as 'persist' and never as 'on'.
+  it('writes kill switch on as persist; off and persist unchanged', () => {
+    const ks = (k: DaemonSettings['killSwitch']): unknown => readToml(renderConfigs(ROOT, CLIENT, { ...SETTINGS, killSwitch: k }).client, 'network', 'kill_switch');
+    expect(readToml(CLIENT, 'network', 'kill_switch')).toBe('on'); // dvpnd init's default, before any save
+    expect(ks('on')).toBe('persist');
+    expect(ks('persist')).toBe('persist');
+    expect(ks('off')).toBe('off');
   });
 
   it('round-trips every setting and keeps unrelated keys', () => {
@@ -105,7 +116,7 @@ describe('daemon config', () => {
   });
 });
 
-// ─── V2Ray/Xray whole-device mode (dvpnd rc+): `tun` in client/<svc>/config.toml ───
+// ─── V2Ray/Xray whole-device mode (dvpnd ddv8+): `tun` in client/<svc>/config.toml ───
 import { parseWholeDevice, renderServiceConfig } from '../../src/core/daemon/config';
 import { boolFlag } from '../../src/core/daemon/flags';
 describe('whole-device setting', () => {

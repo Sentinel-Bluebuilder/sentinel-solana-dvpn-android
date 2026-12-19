@@ -77,7 +77,7 @@
     }
   ],
   "local": [
-    { "name": "dvpnd", "path": "resources/bin/dvpnd.exe", "sha256": "9c4b55ffd5972cfd7af2d383f0c83781444a5c2784e7339ee7ea7b75a7387d9e", "note": "built 2026-10-21 from upstream cf4c372 + PR #1 fixes (BFE query-only probe, RPC retry x2) + Windows fixes (leftover protocol process stopped from its PID file, DNS revert on a vanished adapter, service uninstall releases a persist kill switch, Hysteria2 sessions turn IPv6 off via dynamic WFP; UPSTREAM-GAPS #42-#44, #46), devnet ldflags, tag cf4c372-rc, local commit 5097203; never vendored into this repo" },
+    { "name": "dvpnd", "path": "resources/bin/dvpnd.exe", "sha256": "9c4b55ffd5972cfd7af2d383f0c83781444a5c2784e7339ee7ea7b75a7387d9e", "note": "built 2026-10-21 from upstream cf4c372 + PR #1 fixes (BFE query-only probe, RPC retry x2) + Windows fixes (leftover protocol process stopped from its PID file, DNS revert on a vanished adapter, service uninstall releases a persist kill switch, Hysteria2 sessions turn IPv6 off via dynamic WFP; UPSTREAM-GAPS #42-#44, #46), devnet ldflags, tag cf4c372-ddv4, local commit 5097203; never vendored into this repo" },
     { "name": "pipe-bridge", "path": "resources/bin/pipe-bridge.exe", "note": "built from tools/pipe-bridge" }
   ]
 }

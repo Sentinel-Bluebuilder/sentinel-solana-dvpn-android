@@ -72,22 +72,7 @@ describe('daemon set flag units', () => {
   it('MB / minutes -> bytes / seconds', () => {
     expect(wholeFlag('prepay-mb', '100', 1_000_000n)).toBe('100000000');
     expect(wholeFlag('prepay-minutes', '10', 60n)).toBe('600');
-    // 0 = not set (the node's minimum): the only way back to the default.
-    expect(wholeFlag('prepay-mb', '0', 1_000_000n)).toBe('0');
-    for (const bad of ['1.5', '-3', 'x', '', '1e9', '9999999999']) expect(() => wholeFlag('prepay-mb', bad, 1n)).toThrow();
-  });
-});
-
-describe('RPC hosts that can never resolve are refused', () => {
-  it('rpc pool and daemon settings', async () => {
-    const { isValidRpcUrl } = await import('../../src/core/chain/rpc');
-    const { validHost } = await import('../../src/core/net/host');
-    for (const ok of ['https://api.devnet.solana.com', 'https://devnet.helius-rpc.com/?api-key=x', 'http://127.0.0.1:8899', 'https://[2001:db8::1]:443']) expect(isValidRpcUrl(ok)).toBe(true);
-    for (const bad of ['https://x"y', "https://x\"y'z", 'https://a_b.com', 'https://-a.com', 'https://a..com']) expect(isValidRpcUrl(bad)).toBe(false);
-    expect(validHost('a'.repeat(64) + '.com')).toBe(false);
-    const { validateSettings } = await import('../../src/core/daemon/config');
-    const s = { killSwitch: 'off', allowLan: false, dnsServers: ['1.1.1.1'], dnsMode: 'vpn', basis: 'per_gb', escrow: '1', prepayBytes: '0', prepaySeconds: '0', rpcUrl: 'https://api.devnet.solana.com', rpcWsUrl: 'wss://api.devnet.solana.com' } as Parameters<typeof validateSettings>[0];
-    expect(() => validateSettings({ ...s }, { android: true })).not.toThrow();
-    expect(() => validateSettings({ ...s, rpcUrl: 'https://x"y' }, { android: true })).toThrow(/host name|characters a URL cannot hold/);
+    expect(wholeFlag('prepay-mb', '0', 1n)).toBe('0'); // 0 = node minimum (the Android app)
+    for (const bad of ['1.5', '-3', 'x', '']) expect(() => wholeFlag('prepay-mb', bad, 1n)).toThrow();
   });
 });

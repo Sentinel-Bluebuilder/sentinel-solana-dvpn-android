@@ -2,7 +2,7 @@
 // The Android app runs the Windows app's main-process code in plain Node (D-A3). esbuild aliases `electron`
 // to this module (scripts/build-android-main.mjs), so ipc.ts and the services load unchanged.
 // What Electron did through its own APIs goes to the Kotlin shell via the app bridge.
-import { bridgeCall } from '../main/platform/android-bridge';
+import { bridgeCall } from '../main/android/android-bridge';
 import { log } from '../main/logger';
 
 type InvokeHandler = (event: unknown, payload: unknown) => unknown;

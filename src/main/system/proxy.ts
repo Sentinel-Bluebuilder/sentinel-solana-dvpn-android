@@ -13,7 +13,8 @@ import { log } from '../logger';
 import { patch } from '../app-state';
 import { checkSocks5 } from '../../core/quality/socks-check';
 import { scriptPath } from '../daemon/manager';
-import { isAndroid } from '../platform/android-bridge';
+import { isAndroid } from '../android/android-bridge';
+import { ShownError } from '../../shared/i18n';
 
 const BACKUP = 'proxy-backup.json';
 
@@ -78,14 +79,14 @@ export async function setSystemProxy(endpoint: string): Promise<void> {
   if (!/^127\.0\.0\.1:\d{2,5}$/.test(endpoint)) throw new Error(`refusing non-loopback proxy endpoint ${endpoint}`); // copy:internal
   // A dead proxy as the system proxy cuts every app's internet: prove it works here first.
   const live = await socksCheck(endpoint);
-  if (!live.ok) throw new Error(`The VPN's SOCKS proxy is not answering on this computer (${live.reason}). Nothing was changed.`);
+  if (!live.ok) throw new ShownError('The VPN\'s SOCKS proxy is not answering on this computer ({reason}). Nothing was changed.', { reason: live.reason });
   const ours = oursFor(endpoint);
   if (!fs.existsSync(storePath(BACKUP))) {
     const saved: Saved = { state: await runner.query(), ours: ours.server };
     writeJson(BACKUP, saved);
   }
   const now = await runner.set(ours);
-  if (now.server !== ours.server || !(now.flags & PROXY_MANUAL)) throw new Error('Windows did not accept the proxy setting. Nothing else was changed.');
+  if (now.server !== ours.server || !(now.flags & PROXY_MANUAL)) throw new ShownError('Windows did not accept the proxy setting. Nothing else was changed.');
   patch({ proxyActive: true });
   log.info('system proxy set', { endpoint });
 }
@@ -95,7 +96,7 @@ export function systemProxyActive(): boolean {
 }
 
 /** Put back exactly what the user had. No-op when we never set it. */
-export async function clearSystemProxy(): Promise<void> {
+export async function clearSystemProxy(_opts: { orphan?: boolean } = {}): Promise<void> { // orphan: desktop only
   const saved = readJson<Saved | null>(BACKUP, null);
   if (!saved) return;
   try {
@@ -113,3 +114,8 @@ export async function clearSystemProxy(): Promise<void> {
 }
 
 export const restoreProxyOnStartup = clearSystemProxy;
+
+/** Platform export: our system proxy is set right now. Android never sets one (V2Ray/Xray run inside the VPN). */
+export async function systemProxyLive(): Promise<boolean> {
+  return isAndroid() ? false : systemProxyActive();
+}

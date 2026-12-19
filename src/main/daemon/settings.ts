@@ -5,14 +5,16 @@
 // stage them under userData, and apply with one UAC prompt + service restart.
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseSettings, parseWholeDevice, readToml, renderConfig, renderConfigs, renderServiceConfig, TUN_SERVICES, upgradeClientDns, validateSettings, type DaemonSettings } from '../../core/daemon/config';
+import { dnsModesFor, parseSettings, parseWholeDevice, readToml, renderConfig, renderConfigs, renderServiceConfig, TUN_SERVICES, upgradeClientDns, validateSettings, type DaemonSettings } from '../../core/daemon/config';
 import { CONFIG_FILE } from '../../core/daemon/layout';
 import { splitNotApplied } from '../../core/session/state';
-import { DEFAULT_DAEMON_HOME, daemonInfo, deviceRecord, relinkDaemon, restartAndroidDaemon, scriptPath } from './manager';
-import { isAndroid } from '../platform/android-bridge';
+import { DEFAULT_DAEMON_HOME, daemonInfo, deviceRecord, relinkDaemon, repairEmptyAndroidConfig, restartAndroidDaemon, scriptPath } from './manager';
+import { isAndroid } from '../android/android-bridge';
 import { runElevated } from '../system/elevate';
 import { log } from '../logger';
+import { writeConfigAtomic } from './atomic-write';
 import { getHost } from '../host';
+import { tr } from '../../shared/i18n';
 import { PREPAY_CAP_BYTES, PREPAY_CAP_SECONDS, prepayOverCap } from '../../shared/prepay-cap';
 
 function home(): string {
@@ -36,17 +38,33 @@ function readServiceConfigs(): Partial<Record<(typeof TUN_SERVICES)[number], str
   return out;
 }
 
+// Q0544 (DVPN-LINUX, a spot preemption cut a root write in place): a config that exists but is empty is never
+// read as 'no settings'; an Apply would render a whole config from nothing. Phone words (DIR): no "computer", and the repair that really rewrites it here (repairEmptyAndroidConfig: same key, never a reinstall).
+let lastReadEmpty = false;
+export { EMPTY_SETTINGS_COPY } from '../../shared/settings-copy';
+import { EMPTY_SETTINGS_COPY } from '../../shared/settings-copy';
+
 function readLive(): { root: string; client: string } | null {
+  lastReadEmpty = false;
   try {
     if (cb33()) {
       // The one file given as both halves: its root ([rpc]) and client keys never share a name (as the Linux app).
       const text = fs.readFileSync(path.join(home(), CONFIG_FILE), 'utf8');
+      if (!text.trim()) {
+        lastReadEmpty = true;
+        log.warn('daemon config is empty; not using it', { file: path.join(home(), CONFIG_FILE) });
+        return null;
+      }
       return { root: text, client: text };
     }
-    return {
-      root: fs.readFileSync(path.join(home(), 'config.toml'), 'utf8'),
-      client: fs.readFileSync(path.join(home(), 'client', 'config.toml'), 'utf8'),
-    };
+    const root = fs.readFileSync(path.join(home(), 'config.toml'), 'utf8');
+    const client = fs.readFileSync(path.join(home(), 'client', 'config.toml'), 'utf8');
+    if (!root.trim() || !client.trim()) {
+      lastReadEmpty = true;
+      log.warn('daemon config is empty; not using it', { home: home() });
+      return null;
+    }
+    return { root, client };
   } catch (err) {
     log.warn('daemon config not readable as this user', { err: (err as Error).message });
     return null;
@@ -91,9 +109,9 @@ export function splitForSession(service: string | null | undefined): 'include' |
 }
 
 /** missing = the service was never set up on this computer (no config file), not a permission problem. */
-export function getDaemonSettings(): { readable: boolean; missing?: boolean; settings: Partial<DaemonSettings> } {
+export function getDaemonSettings(): { readable: boolean; missing?: boolean; empty?: boolean; settings: Partial<DaemonSettings> } {
   const live = readLive();
-  if (!live) return { readable: false, missing: !fs.existsSync(path.join(home(), 'config.toml')), settings: {} };
+  if (!live) return { readable: false, missing: !fs.existsSync(path.join(home(), 'config.toml')), ...(lastReadEmpty ? { empty: true } : {}), settings: {} };
   const wholeDevice = parseWholeDevice(Object.values(readServiceConfigs()));
   return { readable: true, settings: { ...parseSettings(live.root, live.client), ...(wholeDevice !== undefined ? { wholeDevice } : {}) } };
 }
@@ -109,8 +127,7 @@ export async function upgradeSavedDnsAndroid(): Promise<boolean> {
   const next = live ? upgradeClientDns(live.client) : null;
   if (!next) return false;
   const file = path.join(home(), CONFIG_FILE);
-  fs.writeFileSync(`${file}.new`, next, { encoding: 'utf8', mode: 0o600 });
-  fs.renameSync(`${file}.new`, file);
+  writeConfigAtomic(file, next);
   log.info('upgraded the saved DNS list to the current preset (Q0365)', { servers: readToml(next, 'network', 'dns_servers') });
   const r = await restartAndroidDaemon();
   if (!r.ok) log.warn('dvpnd restart after the DNS upgrade failed', { err: r.error });
@@ -118,20 +135,26 @@ export async function upgradeSavedDnsAndroid(): Promise<boolean> {
 }
 
 export async function applyDaemonSettings(next: DaemonSettings): Promise<{ ok: boolean; error?: string }> {
-  const live = readLive();
+  let live = readLive();
+  // Q0544 (DIR): Android repairs an empty config on the same key first, then applies these settings on it.
+  if (!live && lastReadEmpty && isAndroid() && (await repairEmptyAndroidConfig()) === 'repaired') live = readLive();
+  // Q0544: an empty config first; validating against it gave unrelated errors ('Basis must be per_gb or per_hour.').
+  if (!live && lastReadEmpty) return { ok: false, error: EMPTY_SETTINGS_COPY };
   // The https rule applies to an RPC being changed, not to the stored one carried through (Q0478).
   const stored = live ? parseSettings(live.root, live.client) : {};
   validateSettings(next, { skipRpc: !!live && next.rpcUrl === stored.rpcUrl && next.rpcWsUrl === stored.rpcWsUrl });
   // Q0338: dvpnd caps the prepay without a word; say it once here.
   const capped = prepayOverCap(next.prepayBytes, next.prepaySeconds);
   if (capped.length) log.warn('prepay above the service cap; dvpnd will use the cap', { capped, capBytes: String(PREPAY_CAP_BYTES), capSeconds: String(PREPAY_CAP_SECONDS) });
-  if (!live) return { ok: false, error: 'This app cannot read the VPN service settings on this account. Run the app once as administrator or re-run setup.' };
+  if (!live) return { ok: false, error: tr('This app cannot read the VPN service settings on this account. Run the app once as administrator or re-run setup.') };
   if (isAndroid()) {
     // Android: the home is the app's own files, one cb33 config.toml. Write in place (atomic rename),
     // then restart dvpnd.
+    // Shared validation accepts every OS's DNS modes; this phone's dvpnd has only the VPN's own DNS.
+    const modes = dnsModesFor('android');
+    if (next.dnsMode !== undefined && !modes.includes(next.dnsMode)) return { ok: false, error: `DNS mode must be one of ${modes.join(', ')}` };
     const file = path.join(home(), CONFIG_FILE);
-    fs.writeFileSync(`${file}.new`, renderConfig(live.client, next, { android: true }), { encoding: 'utf8', mode: 0o600 });
-    fs.renameSync(`${file}.new`, file);
+    writeConfigAtomic(file, renderConfig(live.client, next));
     log.info('daemon settings written (android)');
     return restartAndroidDaemon();
   }
@@ -151,4 +174,13 @@ export async function applyDaemonSettings(next: DaemonSettings): Promise<{ ok: b
   log.info('daemon settings apply', { status: r.status, detail: r.detail });
   relinkDaemon();
   return r.status === 'ok' ? { ok: true } : { ok: false, error: r.detail };
+}
+
+/**
+ * Platform export (shared scheduler): the routes an exclude split leaves outside the VPN, so the IP check
+ * never asks a service the split sends direct. Android: the VPN service applies the address split, and the
+ * IP check runs through the tunnel probe (tunnelOnly), so nothing is left to avoid.
+ */
+export function splitExcludedRoutes(_service: string | null | undefined): string[] {
+  return [];
 }

@@ -16,7 +16,7 @@ vi.mock('../../src/main/app-state', () => ({
     if ('session' in p) seen.session = p.session as { id: string } | null;
     if (p.conn) seen.phase = p.conn.phase;
   },
-  setSplitInEffect: vi.fn(),
+  setSplitInEffect: vi.fn(), setWholeDeviceInEffect: vi.fn(),
   toast: vi.fn(),
 }));
 vi.mock('../../src/main/daemon/manager', () => ({
@@ -31,7 +31,7 @@ vi.mock('../../src/main/services/history', () => ({ recordStart: vi.fn(), record
 vi.mock('../../src/main/services/settlement', () => ({ settleChannelSoon: vi.fn(), settlesOnEnd: (r: string) => !/switching servers/i.test(r) }));
 vi.mock('../../src/main/system/dns-check', () => ({ dnsReallyLeftOver: async () => false, flushDnsCache: vi.fn() }));
 vi.mock('../../src/core/chain/rpc', () => ({ getRpcUrls: () => [], resetRpcTransport: vi.fn(), onRpcRetry: () => () => undefined }));
-vi.mock('../../src/main/daemon/settings', () => ({ getDaemonSettings: () => ({ settings: { dnsServers: [] } }), splitForSession: vi.fn() }));
+vi.mock('../../src/main/daemon/settings', () => ({ serviceUsesTun: () => false, getDaemonSettings: () => ({ settings: { dnsServers: [] } }), splitForSession: vi.fn() }));
 
 const { reconcileShownSession, runningSession, blockedAfterEnd } = await import('../../src/main/services/connection');
 const { closeReasonCopy } = await import('../../src/core/session/state');
@@ -41,7 +41,7 @@ describe('the blocked-internet copy after a session ended on its own', () => {
   it('keeps dvpnd\'s reason and its next step, and offers Restore network', () => {
     const msg = blockedAfterEnd(closeReasonCopy('the connection to this server stopped working'));
     expect(msg).toMatch(/^The connection to this server stopped working\./);
-    expect(msg).toContain('pick another server, or press Restore network');
+    expect(msg).toContain('Pick another server. Or press Restore network');
     expect(msg).toMatch(/\.$/);
   });
   it('without a reason it is the general blocked copy (Android: the held-interface text)', () => {
@@ -107,7 +107,7 @@ describe('the shown session vs what dvpnd runs (Q0361)', () => {
     expect(seen.phase).toBe('idle');
   });
 
-  // Q0366 pass 2 (QA fedora, wg cut): dvpnd lists the redial attempt first (its stored row "active"
+  // Q0366 pass 2 (FLX2 fedora, wg cut): dvpnd lists the redial attempt first (its stored row "active"
   // before its tunnel check, or its live copy "checking"); the app swapped to it, a green "Connected"
   // with the timer reset. The redial belongs to the shown connection: Reconnecting stays.
   it('during a redial the attempt listed first never replaces the shown session', async () => {
@@ -131,6 +131,28 @@ describe('the shown session vs what dvpnd runs (Q0361)', () => {
     expect(runningSession([r('s0', 'ended')])).toBeUndefined();
   });
 
+  // dvpnd final2 (G32): a session reads "closing" before "ended".
+  it('a closing session is not the running one while another runs (switch)', () => {
+    const r = (id: string, status: string, error = '') => ({ id, status, error, node: 'N', service: 'wireguard' }) as never;
+    expect(runningSession([r('s0', 'closing'), r('s2', 'active')])?.id).toBe('s2');
+    expect(runningSession([r('s0', 'closing'), r('s2', 'open')])?.id).toBe('s2');
+    expect(runningSession([r('s0', 'closing')])?.id).toBe('s0');
+  });
+
+  it('closing: the shown session reads Disconnecting, then clears once dvpnd ended it', async () => {
+    seen.list = [{ id: 's1', status: 'closing' }];
+    expect(await reconcileShownSession()).toBe(true);
+    expect(seen.phase).toBe('disconnecting');
+    expect(seen.session?.id).toBe('s1');
+    expect(await reconcileShownSession()).toBe(false); // still closing: kept, no flapping
+    expect(seen.phase).toBe('disconnecting');
+    seen.list = [{ id: 's1', status: 'ended', error: 'closed by client' }];
+    await reconcileShownSession();
+    expect(await reconcileShownSession()).toBe(true);
+    expect(seen.session).toBeNull();
+    expect(seen.phase).toBe('idle');
+  });
+
   it('a miss followed by the session running again starts the count over', async () => {
     seen.list = [];
     await reconcileShownSession();
@@ -139,5 +161,34 @@ describe('the shown session vs what dvpnd runs (Q0361)', () => {
     seen.list = [];
     expect(await reconcileShownSession()).toBe(false);
     expect(seen.session?.id).toBe('s1');
+  });
+});
+
+// Agent M Mac T4 r3 (dvpnd SIGKILL): "Protected" stayed on the card for the whole guard over a held block.
+describe('a session shown Protected while the service restarts', () => {
+  beforeEach(() => { seen.session = { id: 's1' }; seen.phase = 'connected'; });
+  it('reads "Checking the connection…" during it, and Protected again when the restarted service still runs it', async () => {
+    const T = await import('../../src/main/services/service-transition');
+    T.resetServiceTransition();
+    T.beginServiceTransition('the service link dropped');
+    expect(seen.phase).toBe('checking');
+    seen.list = [{ id: 's1', status: 'active' }];
+    expect(await reconcileShownSession(undefined, { afterRestart: true })).toBe(true);
+    expect(seen.phase).toBe('connected');
+    T.resetServiceTransition();
+  });
+  it('gone from the restarted service: ended on the first look (no second miss after a restart)', async () => {
+    const T = await import('../../src/main/services/service-transition');
+    T.resetServiceTransition();
+    T.beginServiceTransition('the service link dropped');
+    seen.list = [];
+    expect(await reconcileShownSession(undefined, { afterRestart: true })).toBe(true);
+    expect(seen.session).toBeNull();
+    T.resetServiceTransition();
+  });
+  it('negative control: with no restart a single miss is not proof (two looks, Q0361)', async () => {
+    seen.list = [];
+    expect(await reconcileShownSession()).toBe(false);
+    expect(seen.session).toEqual({ id: 's1' });
   });
 });

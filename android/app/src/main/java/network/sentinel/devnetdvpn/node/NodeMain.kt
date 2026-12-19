@@ -35,7 +35,7 @@ class NodeMain(private val runtime: NodeRuntime) {
     fun start() {
         if (running) return
         running = true
-        Thread(::superviseLoop, "test-host").start()
+        Thread(::superviseLoop, "ddv-node-main").start()
     }
 
     fun stop() {
@@ -64,6 +64,9 @@ class NodeMain(private val runtime: NodeRuntime) {
     }
 
     fun visible(shown: Boolean) { send(JSONObject().put("visible", shown)) }
+
+    /** Android took the VPN permission away (DvpnVpnService.onRevoke): the app ends the session. False = no process to tell. */
+    fun revoked(): Boolean = send(JSONObject().put("revoked", true))
 
     private fun send(msg: JSONObject): Boolean {
         val w = stdin ?: return false
@@ -110,7 +113,7 @@ class NodeMain(private val runtime: NodeRuntime) {
         val p = pb.start()
         proc = p
         stdin = p.outputStream.bufferedWriter()
-        Thread({ p.errorStream.bufferedReader().forEachLine { Log.i(TAG, it) } }, "test-host").start()
+        Thread({ p.errorStream.bufferedReader().forEachLine { Log.i(TAG, it) } }, "ddv-node-main-err").start()
         p.inputStream.bufferedReader().forEachLine(::onLine)
         val code = p.waitFor()
         Log.w(TAG, "node main exited with $code")
@@ -148,7 +151,7 @@ class NodeMain(private val runtime: NodeRuntime) {
     }
 
     private companion object {
-        const val TAG = "test-host"
+        const val TAG = "ddv-node-main"
         const val MAX_QUEUED = 500
     }
 }

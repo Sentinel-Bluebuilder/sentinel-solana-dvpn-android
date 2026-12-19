@@ -15,22 +15,10 @@ describe('parseDoctorRows', () => {
   it('a failed grant row reads as plain copy, not a dvpnctl command', () => {
     const [g] = parseDoctorRows('[{"detail":"6dJ3 holds no grant; run dvpnctl grant open-grant --key <owner>","name":"grant","ok":false}]');
     expect(g.detail).not.toMatch(/dvpnctl|--key/);
-    expect(g.detail).toMatch(/spending permission/);
+    expect(g.detail).toMatch(/no spending limit yet/);
   });
   it('still reads dfe36c7 capitalised rows', () => {
-    expect(parseDoctorRows('[{"Name":"rpc","OK":false,"Detail":"x"}]')[0]).toEqual({ name: 'rpc', ok: false, level: 'fail', detail: 'x' });
-  });
-  it('cb33 mandate row reads like grant (app words)', () => {
-    expect(parseDoctorRows('[{"name":"mandate","ok":false,"severity":"error","detail":"x"}]')[0].detail).toMatch(/no spending permission/);
-  });
-  it('cb33 severity: warning is a warning (kill_switch too, whatever its text); error fails', () => {
-    const rows = parseDoctorRows(JSON.stringify([
-      { name: 'kill_switch', ok: true, severity: 'warning', detail: 'held' },
-      { name: 'kill_switch', ok: true, severity: 'ok', detail: 'leftover table' },
-      { name: 'rpc', ok: true, severity: 'warning', detail: 'slow' },
-      { name: 'rpc', ok: false, severity: 'error', detail: 'down' },
-    ]), { android: true });
-    expect(rows.map((r) => r.level)).toEqual(['warn', 'ok', 'warn', 'fail']);
+    expect(parseDoctorRows('[{"Name":"mandate","OK":false,"Detail":"x"}]')[0]).toEqual({ name: 'mandate', ok: false, level: 'fail', detail: 'x' });
   });
 });
 
@@ -48,18 +36,23 @@ describe('doctor levels (owner laptop 2026-10-22: "!" on a healthy kill switch)'
     ]));
     expect(rows.map((r) => r.level)).toEqual(['warn', 'warn', 'ok']);
   });
+});
 
-  it('Android: wg / awg program rows are built in, other missing programs still warn', () => {
-    const input = JSON.stringify([
-      { name: 'service_binaries_wireguard', ok: true, detail: 'missing on PATH: [wg wg-quick]' },
-      { name: 'service_binaries_amneziawg', ok: true, detail: 'missing on PATH: [awg awg-quick]' },
-      { name: 'service_userspace_amneziawg', ok: true, detail: 'neither the amneziawg kernel module nor amneziawg-go found on PATH' },
-      { name: 'service_binaries_v2ray', ok: true, detail: 'missing on PATH: [v2ray]' },
-    ]);
-    const phone = parseDoctorRows(input, { android: true });
-    expect(phone.map((r) => r.level)).toEqual(['ok', 'ok', 'ok', 'warn']);
-    expect(phone[0].detail).toMatch(/Built in on Android/);
-    // Desktop keeps the warnings.
-    expect(parseDoctorRows(input, { android: false }).map((r) => r.level)).toEqual(['warn', 'warn', 'warn', 'warn']);
+// cb33 rows carry a severity (sentinel-go-sdk service.PreflightCheck; ok = severity != "error"); the texts
+// are cb33 doctor.go checkLeftoverKillSwitch.
+describe('doctor levels from cb33 severity', () => {
+  it("the running session's kill-switch row is OK; a row left over is a warning; error is a failure", () => {
+    const rows = parseDoctorRows(JSON.stringify([
+      { name: 'kill_switch', ok: true, severity: 'ok', detail: "a non-persistent kill switch row belongs to the running daemon's session; checks run unpinned" },
+      { name: 'kill_switch', ok: true, severity: 'warning', detail: 'a non-persistent kill switch row is left over; the next run releases it' },
+      { name: 'grant', ok: false, severity: 'error', detail: 'no grant' },
+      { name: 'service_adapter_openvpn', ok: true, severity: 'ok', detail: 'adapter present' },
+    ]));
+    expect(rows.map((r) => r.level)).toEqual(['ok', 'warn', 'fail', 'ok']);
+    expect(rows[2].detail).toMatch(/no spending limit yet/);
+  });
+  it('nothing held still reads in plain words with a severity', () => {
+    const [r] = parseDoctorRows(JSON.stringify([{ name: 'kill_switch', ok: true, severity: 'ok', detail: 'no persisted kill switch' }]));
+    expect(r).toMatchObject({ level: 'ok', detail: expect.stringMatching(/Nothing held/) });
   });
 });

@@ -47,6 +47,6 @@ adapter APIs. Check with:
 | A4 | Always-on VPN / Block connections without VPN | The **user**, in Android settings (the app only opens the screen and reads the state) | The user | Read-only in the app (`vpnSystemState`) | `lockdown-check.sh` 15/15 |
 
 Test rules on Android: paid sessions, kill-switch and drop tests run **only** on the cloud
-emulator (`test-host`) or Firebase Test Lab phones — never on a personal phone. Nodes are
-the Windows app's on `test-host`; node-down and bad paths are made with VM iptables/netem, never by
+emulator (a disposable VM) or Firebase Test Lab phones — never on a personal phone. Nodes are
+the Windows app's on a test node; node-down and bad paths are made with VM iptables/netem, never by
 stopping a node.

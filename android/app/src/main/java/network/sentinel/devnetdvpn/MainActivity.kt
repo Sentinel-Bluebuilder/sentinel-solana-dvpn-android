@@ -138,11 +138,19 @@ class MainActivity : AppCompatActivity(), NodeMain.Listener {
     private fun preloadScript(): String =
         assets.open("node/web-preload.js").bufferedReader().use { it.readText() }
 
-    /** Waits for the service's engine, then listens to it. */
+    private val attachTick = Runnable { attach() }
+
+    /**
+     * Waits for the service's engine, then listens to it. First start: the service starts only after Android's
+     * VPN OK, and a person may read that dialog for minutes. A fixed 30 s wait gave up first and left
+     * "Starting…" for good, so it keeps waiting (slower after 30 s) for as long as this screen exists.
+     */
     private fun attach() {
+        if (isDestroyed || engine != null) return
         val m = DvpnVpnService.running?.main
         if (m == null) {
-            if (attachTries++ < 120) ui.postDelayed(::attach, 250) else Log.e(TAG, "engine never came up")
+            if (attachTries++ == 120) Log.w(TAG, "engine not up after 30 s; still waiting (VPN permission not answered yet?)")
+            ui.postDelayed(attachTick, if (attachTries <= 120) 250L else 1000L)
             return
         }
         m.addListener(this)
@@ -154,6 +162,7 @@ class MainActivity : AppCompatActivity(), NodeMain.Listener {
     }
 
     override fun onDestroy() {
+        ui.removeCallbacks(attachTick)
         if (network.sentinel.devnetdvpn.node.FilePicker.host === pickerHost) network.sentinel.devnetdvpn.node.FilePicker.host = null
         pendingPick?.complete(null)
         engine?.removeListener(this)
@@ -168,16 +177,52 @@ class MainActivity : AppCompatActivity(), NodeMain.Listener {
 
     private fun js(code: String) { ui.post { web.evaluateJavascript(code, null) } }
 
+    /** A renderer call to the engine (queued until the service has one). */
+    private fun send(id: Long, channel: String, payloadJson: String) {
+        val m = synchronized(early) {
+            engine ?: run {
+                early.add(Triple(id, channel, payloadJson))
+                null
+            }
+        } ?: return
+        m.invoke(id, channel, payloadJson)
+    }
+
+    /**
+     * Q0556: Android took the VPN permission away (another VPN app, or it was turned off in system settings).
+     * The service stays up without it, so a Connect asks for the permission again first, as on first use.
+     * Yes = the call goes on; no = it is answered here in plain words and nothing is paid.
+     */
+    @Volatile private var consentCall: Pair<Long, String>? = null
+
+    private fun askConsentFor(id: Long, payloadJson: String) {
+        ui.post {
+            val consent = VpnService.prepare(this)
+            if (consent == null) {
+                send(id, CONNECT_CHANNEL, payloadJson)
+                return@post
+            }
+            if (consentCall != null) {
+                onReply(id, consentReply("The VPN permission request is already open. Answer it first."))
+                return@post
+            }
+            consentCall = id to payloadJson
+            @Suppress("DEPRECATION")
+            startActivityForResult(consent, REQ_VPN_CONNECT)
+        }
+    }
+
+    private fun consentReply(message: String): String =
+        JSONObject().put("ok", false).put("code", "vpn-permission").put("error", message).toString()
+
     private inner class Native {
         @JavascriptInterface
         fun invoke(id: Long, channel: String, payloadJson: String) { // Long: ids start at the page load time in µs (Q0317)
-            val m = synchronized(early) {
-                engine ?: run {
-                    early.add(Triple(id, channel, payloadJson))
-                    null
-                }
-            } ?: return
-            m.invoke(id, channel, payloadJson)
+            if (channel == CONNECT_CHANNEL && VpnService.prepare(this@MainActivity) != null) {
+                askConsentFor(id, payloadJson)
+                return
+            }
+            send(id, channel, payloadJson)
         }
 
         @JavascriptInterface
@@ -241,8 +286,36 @@ class MainActivity : AppCompatActivity(), NodeMain.Listener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VPN_CONNECT) {
+            val call = consentCall ?: return
+            consentCall = null
+            if (resultCode == RESULT_OK) {
+                if (DvpnVpnService.running == null) DvpnVpnService.start(this)
+                send(call.first, CONNECT_CHANNEL, call.second)
+            } else {
+                onReply(call.first, consentReply("Not connected: Android needs your OK to run the VPN. Press Connect again and allow it."))
+            }
+            return
+        }
         if (requestCode == REQ_VPN && resultCode == RESULT_OK) DvpnVpnService.start(this)
         if (requestCode == REQ_VPN) askNotificationsOnce()
+        if (requestCode == REQ_VPN && resultCode != RESULT_OK) explainConsent()
+    }
+
+    /**
+     * A "no" to Android's VPN dialog on first start. The service (dvpnd + the engine) cannot run
+     * without that OK, so the page would wait on "Starting…" with nothing to press. Say so in plain
+     * words and offer the dialog again; Close leaves the app (nothing was set up or paid).
+     */
+    private fun explainConsent() {
+        if (isFinishing || isDestroyed) return
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Devnet dVPN needs the VPN permission")
+            .setMessage("The app runs as a VPN on this phone, so Android asks for your OK once. Nothing is connected or paid until you press Connect.")
+            .setCancelable(false)
+            .setPositiveButton("Ask again") { _, _ -> ensureService() }
+            .setNegativeButton("Close") { _, _ -> finish() }
+            .show()
     }
 
     /** One prompt, after the VPN consent; a "no" is respected (Settings shows how to turn them on). */
@@ -262,5 +335,8 @@ class MainActivity : AppCompatActivity(), NodeMain.Listener {
         const val TAG = "ddv-main"
         const val HOST = "appassets.androidplatform.net"
         const val REQ_VPN = 1
+        const val REQ_VPN_CONNECT = 2
+        /** IPC.CONNECT (src/shared/ipc.ts): the one renderer call that builds a tunnel. */
+        const val CONNECT_CHANNEL = "session:connect"
     }
 }

@@ -2,6 +2,7 @@
 // A stopped service is started without elevation and the restore runs once more; otherwise the
 // person is told to restart Windows, as before.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { osWord } from '../../src/shared/os-words';
 
 const st = vi.hoisted(() => ({
   svc: 'started' as string,
@@ -36,7 +37,7 @@ vi.mock('../../src/main/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), e
 vi.mock('../../src/main/services/history', () => ({ recordStart: vi.fn(), recordEnd: vi.fn() }));
 vi.mock('../../src/main/services/settlement', () => ({ claimForReuse: () => true, settleChannelSoon: vi.fn(), settlesOnEnd: (r: string) => !/switching servers/i.test(r) }));
 vi.mock('../../src/main/system/proxy', () => ({ setSystemProxy: vi.fn(), clearSystemProxy: async () => undefined }));
-vi.mock('../../src/main/system/tunnels', () => ({ leftoverTunnels: async () => [], rivalVpns: async () => [], removeTunnelServices: async () => undefined }));
+vi.mock('../../src/main/system/tunnels', () => ({ restoreNetworkSweep: () => false, openvpnRunning: async () => false, leftoverTunnels: async () => [], rivalVpns: async () => [], removeTunnelServices: async () => undefined }));
 vi.mock('../../src/main/system/dns-check', () => ({ dnsReallyLeftOver: async () => false, flushDnsCache: vi.fn() }));
 vi.mock('../../src/core/chain/rpc', () => ({ getRpcUrls: () => [], resetRpcTransport: vi.fn(), onRpcRetry: () => () => undefined }));
 vi.mock('../../src/main/daemon/settings', () => ({ getDaemonSettings: () => ({ settings: { killSwitch: 'off', dnsServers: [] } }), serviceUsesTun: () => false, splitForSession: vi.fn() }));
@@ -63,7 +64,8 @@ describe('restore network when the VPN service is down', () => {
     expect(st.starts).toBe(1);
     expect(r.ok).toBe(false);
     expect(r.code).toBe('daemon-unavailable');
-    expect(r.error).toMatch(/Restart Windows/);
+    // The OS's own words (Restart Windows / Restart the Mac / Restart the computer): osWord, all-OS port.
+    expect(r.error).toContain(osWord('restartService', process.platform));
   });
 
   it('started but never answers: restart text, no loop', async () => {

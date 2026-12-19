@@ -22,17 +22,21 @@ object RouteSplit {
     /** On Android before 13 (no excludeRoute) each on-link prefix costs ~bits routes: at most this many. */
     const val MAX_ON_LINK_COMPLEMENT = 2
 
+    /** The shortest on-link IPv6 prefix believed. */
+    const val MIN_ON_LINK_BITS = 64
+
     /**
      * The local networks for allow_lan: the fixed private ranges plus the underlying network's on-link
      * IPv6 prefixes (Q0343: a home LAN on global IPv6, a SLAAC /64, is local too, but is not in any
      * private range, so a LAN host reached by its global v6 address went into the tunnel). Only IPv6
-     * prefixes of /32 or longer are taken; anything else (a default route, junk) is ignored.
+     * prefixes of /64 or longer are taken (a LAN's on-link prefix is a /64): any router on the Wi-Fi can announce a
+     * prefix, and a wide one (/32) would take whole providers out of the tunnel. Anything else is ignored.
      */
     fun localNetworks(onLinkV6: Collection<String>, nativeExclude: Boolean): List<String> {
         val extra = onLinkV6.mapNotNull { s ->
             // Cidr.parse is null for junk (normalise would throw on it): junk is left out.
             Cidr.parse(s.trim())?.let { normalise(s) }?.takeIf { c ->
-                c.contains(':') && c.substringAfter('/').toInt() >= 32 && LAN.none { subtract(c, it).isEmpty() }
+                c.contains(':') && c.substringAfter('/').toInt() >= MIN_ON_LINK_BITS && LAN.none { subtract(c, it).isEmpty() }
             }
         }.distinct()
         return LAN + if (nativeExclude) extra else extra.take(MAX_ON_LINK_COMPLEMENT)

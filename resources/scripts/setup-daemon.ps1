@@ -48,7 +48,7 @@ try {
   # up after 45 s waiting for the unsigned dvpnd.exe to connect (event 7009) while the rest of
   # boot was still loading, and the restart actions do not cover a start timeout, so the VPN
   # service stayed off until someone started it. Delayed start (about 2 min after boot) came
-  # up on its own (UPSTREAM-GAPS the Android app; still to measure: a persisted kill switch during those
+  # up on its own (UPSTREAM-GAPS #34; still to measure: a persisted kill switch during those
   # ~2 min). Also restart on any non-crash failure.
   & sc.exe config $Service start= delayed-auto | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'could not set the service to delayed automatic start' }
