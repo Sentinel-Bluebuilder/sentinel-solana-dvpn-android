@@ -4,6 +4,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      update_to:
+        description: 'Published release tag: only test the update to it from v0.3.0-rc4'
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -16,6 +20,7 @@ env:
   NO_COLOR: '1'
 jobs:
   unit:
+    if: ${{ !inputs.update_to }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -38,6 +43,7 @@ jobs:
         run: npx vitest run tests/unit tests/platform --shard=${{ matrix.shard }}/3
 
   kotlin:
+    if: ${{ !inputs.update_to }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -55,6 +61,7 @@ jobs:
         run: cd android && chmod +x gradlew && ./gradlew --no-daemon :app:testDebugUnitTest
 
   package:
+    if: ${{ !inputs.update_to }}
     # Signed with a throwaway key made on this machine. The published app is signed by hand, off GitHub.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -120,3 +127,29 @@ jobs:
             screen.png
             logcat.txt
           if-no-files-found: ignore
+
+  update:
+    if: ${{ inputs.update_to }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Both published apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.update_to }}
+        run: |
+          for t in v0.3.0-rc4 "$TAG"; do gh release download "$t" -R "$GITHUB_REPOSITORY" -p '*.apk' -p SHA256SUMS -D "apk/$t"; (cd "apk/$t" && sha256sum -c SHA256SUMS --ignore-missing); done
+          mv apk/v0.3.0-rc4/*.apk apk/old.apk; mv "apk/$TAG"/*.apk apk/test-signed.apk
+      - name: Hardware acceleration for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Install the old app, start it, update it, start it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash .github/scripts/emulator.sh

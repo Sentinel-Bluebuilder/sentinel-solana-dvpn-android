@@ -10,6 +10,7 @@ Releases: <https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/
 
 | Release | File (Android 10+, arm64-v8a and x86_64) |
 |---|---|
+| [v0.3.1](https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/releases/tag/v0.3.1) (pre-release) | `sentinel-dvpn-android-0.3.1-release.apk` |
 | [v0.3.0-rc4](https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/releases/tag/v0.3.0-rc4) (pre-release) | `sentinel-dvpn-android-0.3.0-rc.4-release.apk` |
 | [v0.1.4](https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-android/releases/tag/v0.1.4) | `sentinel-dvpn-android-0.1.4-release.apk` |
 
@@ -18,8 +19,8 @@ Each release also has `SHA256SUMS`.
 ## Status: devnet, unsigned
 
 - Runs on the **Sentinel Solana devnet** only. Devnet tokens have no value; do not use a wallet that holds real funds.
-- The VPN service in v0.3.0-rc4 is the Sentinel Solana fork cut `final6.14` (based on [sentinel-official/sentinel-solana](https://github.com/sentinel-official/sentinel-solana)).
-- The source in this repository is 0.3.1: v0.3.0-rc4 plus the fixes listed in [CHANGELOG.md](CHANGELOG.md). No 0.3.1 app is published yet.
+- The VPN service in v0.3.1 and v0.3.0-rc4 is the Sentinel Solana fork cut `final6.14` (based on [sentinel-official/sentinel-solana](https://github.com/sentinel-official/sentinel-solana)).
+- The source in this repository is 0.3.1: v0.3.0-rc4 plus the fixes listed in [CHANGELOG.md](CHANGELOG.md).
 - Builds are **not code-signed by a publisher** (see the platform note below), so the OS will warn on first run. Verify the download against `SHA256SUMS` first.
 
 ## Verify a download
