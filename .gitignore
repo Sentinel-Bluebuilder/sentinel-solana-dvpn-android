@@ -40,5 +40,7 @@ test-results/android/ftl/*/bucket/
 secrets/
 *wallet*.keystore
 id.json
+!docs/i18n/terms/id.json
+!src/shared/i18n/**/id.json
 client.json
 /results/

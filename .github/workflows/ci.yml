@@ -50,6 +50,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --no-audit --no-fund && npm run build
+      - run: npm ci --no-audit --no-fund && npm run build && npm run build:cli
       - name: Kotlin unit tests
         run: cd android && chmod +x gradlew && ./gradlew --no-daemon :app:testDebugUnitTest

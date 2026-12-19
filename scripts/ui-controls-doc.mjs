@@ -54,8 +54,8 @@ function cliTests() {
   const files = [
     // Android suites first: this is the phone build, and the column shows the first few.
     // Sorted: NTFS lists names in order, ext4 in hash order; the doc must come out the same on both.
-    ...fs.readdirSync('scripts/e2e/android').filter((f) => /\.(sh|mjs)$/.test(f)).sort().map((f) => `scripts/e2e/android/${f}`),
-    ...fs.readdirSync('scripts/e2e').filter((f) => /\.(sh|ps1)$/.test(f)).sort().map((f) => `scripts/e2e/${f}`),
+    ...(fs.existsSync('scripts/e2e/android') ? fs.readdirSync('scripts/e2e/android') : []).filter((f) => /\.(sh|mjs)$/.test(f)).sort().map((f) => `scripts/e2e/android/${f}`),
+    ...(fs.existsSync('scripts/e2e') ? fs.readdirSync('scripts/e2e') : []).filter((f) => /\.(sh|ps1)$/.test(f)).sort().map((f) => `scripts/e2e/${f}`),
     ...fs.readdirSync('tests/unit').filter((f) => f.endsWith('.ts')).sort().map((f) => `tests/unit/${f}`),
   ];
   const texts = files.map((f) => [f, read(f)]);

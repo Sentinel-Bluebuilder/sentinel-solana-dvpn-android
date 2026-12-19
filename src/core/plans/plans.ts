@@ -111,9 +111,10 @@ export function providerApiOverride(address: string, raw = process.env.DVPN_PROV
 export async function providerApi(providerPda: string, { timeoutMs = 8000 } = {}): Promise<{ origin: string; tlsSha256: string }> {
   const p = await providerByPda(providerPda);
   if (!p) throw new ProviderError('Provider {provider} not found on chain', { provider: providerPda }, 'provider-not-found');
-  const origin = providerApiOverride(providerPda) ?? parseUri(p.uri)?.origin;
+  const override = providerApiOverride(providerPda);
+  const origin = override ?? parseUri(p.uri)?.origin;
   if (!origin) throw new ProviderError('Provider advertises no usable address ("{address}")', { address: p.uri }, 'provider-no-uri');
-  const res = await httpsRequest(`${origin}/v1/metadata`, { timeoutMs, captureCert: true });
+  const res = await httpsRequest(`${origin}/v1/metadata`, { timeoutMs, captureCert: true, publicOnly: !override });
   if (res.status !== 200 || !res.json?.payload) throw new ProviderError('Provider did not answer (HTTP {status})', { status: res.status }, 'provider-unreachable');
   // C31-1: the claims come from the signed text, never from JSON.parse's (last) payload member.
   const m = (signedPayload(res.text) ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -145,7 +146,7 @@ export interface RosterEntry { node: string; live: boolean; probedAt: number; li
 
 export async function planRoster(providerPda: string, planPda: string): Promise<RosterEntry[]> {
   const api = await providerApi(providerPda);
-  const res = await httpsRequest(`${api.origin}/v1/plans/${planPda}/nodes`, { timeoutMs: 8000, pinSha256: api.tlsSha256 });
+  const res = await httpsRequest(`${api.origin}/v1/plans/${planPda}/nodes`, { timeoutMs: 8000, pinSha256: api.tlsSha256, publicOnly: !providerApiOverride(providerPda) });
   const nodes = (res.json as { nodes?: unknown[] } | null)?.nodes;
   if (res.status !== 200 || !Array.isArray(nodes)) throw new ProviderError('Provider server list unavailable (HTTP {status})', { status: res.status }, 'provider-roster-failed');
   return nodes.map((n) => {

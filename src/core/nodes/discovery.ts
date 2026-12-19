@@ -9,6 +9,7 @@ import { allNodes, nodeByPda, signerAuthorized } from '../chain/accounts';
 import { fetchConfig } from '../chain/program';
 import { PERM_SIGN_NODE_METADATA, PROGRAM_ID, STATUS_LISTED } from '../chain/idl';
 import { httpsRequest, parseUri, signedPayload, verifySignedMetadata } from './nodeapi';
+import { isLocalAddress, publicLookup } from './public-address';
 import { countryName, continentOf, countryNameToCode } from './country';
 
 export interface NodeRecord {
@@ -63,9 +64,11 @@ export async function discoverNode(address: string): Promise<NodeRecord | null> 
   return n ? enrich(n, cfg.nodeListingTtlSeconds, Math.floor(Date.now() / 1000)) : null;
 }
 
-export function tcpReachable(host: string, port: number, timeoutMs = 6000): Promise<boolean> {
+/** `publicOnly`: an address from the chain; one of this computer or the local network is never called. */
+export function tcpReachable(host: string, port: number, timeoutMs = 6000, publicOnly = false): Promise<boolean> {
+  if (publicOnly && isLocalAddress(host)) return Promise.resolve(false);
   return new Promise((resolve) => {
-    const sock = net.connect({ host, port });
+    const sock = net.connect({ host: host.replace(/^\[|\]$/g, ''), port, ...(publicOnly ? { lookup: publicLookup } : {}) });
     const done = (ok: boolean): void => { sock.destroy(); resolve(ok); };
     sock.setTimeout(timeoutMs, () => done(false));
     sock.once('connect', () => done(true));
@@ -123,12 +126,14 @@ export async function probeNode(node: Pick<NodeRecord, 'address' | 'owner' | 'ur
     metadataExpired: null, tlsPinMatch: null, peers: null, maxPeers: null, downloadMbps: null, uploadMbps: null,
     city: null, serviceType: null, version: null, error: null, probedAt: Date.now(),
   };
-  const target = parseUri(nodeApiOverride(node.address) ?? node.uri);
+  const override = nodeApiOverride(node.address);
+  const publicOnly = !override;
+  const target = parseUri(override ?? node.uri);
   if (!target) { out.error = "This server's listed address is not a valid URL"; return out; }
-  if (!(await tcpReachable(target.host, target.port, Math.min(timeoutMs, 6000)))) { out.error = 'Server is not reachable'; return out; }
+  if (!(await tcpReachable(target.host, target.port, Math.min(timeoutMs, 6000), publicOnly))) { out.error = 'Server is not reachable'; return out; }
   let res;
   try {
-    res = await httpsRequest(`${target.origin}/v1/metadata`, { timeoutMs, captureCert: true });
+    res = await httpsRequest(`${target.origin}/v1/metadata`, { timeoutMs, captureCert: true, publicOnly });
   } catch (err) {
     out.error = `Server did not answer: ${(err as Error).message}`;
     return out;

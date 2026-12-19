@@ -10,6 +10,7 @@
 import https from 'node:https';
 import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
 import { PublicKey } from '@solana/web3.js';
+import { LocalAddressError, isLocalAddress, publicLookup } from './public-address';
 
 /** Domain as dvpnd cf4c372+ builds it: sha256(tag) (sentinel-go-sdk/auth NewDomain). */
 export function domain(tag: string): Buffer {
@@ -193,14 +194,16 @@ export class TlsPinError extends Error {
   code = 'tls-pin-mismatch';
 }
 
-export function httpsRequest(url: string, opts: { method?: string; pinSha256?: string | null; timeoutMs?: number; captureCert?: boolean } = {}): Promise<HttpsResult> {
-  const { method = 'GET', pinSha256 = null, timeoutMs = 10_000, captureCert = false } = opts;
+export function httpsRequest(url: string, opts: { method?: string; pinSha256?: string | null; timeoutMs?: number; captureCert?: boolean; publicOnly?: boolean } = {}): Promise<HttpsResult> {
+  const { method = 'GET', pinSha256 = null, timeoutMs = 10_000, captureCert = false, publicOnly = false } = opts;
   const u = new URL(url);
+  if (publicOnly && isLocalAddress(u.hostname)) return Promise.reject(new LocalAddressError(u.hostname));
   return new Promise((resolve, reject) => {
     let certSha256: string | null = null;
     const started = Date.now();
     const req = https.request({
-      hostname: u.hostname,
+      hostname: u.hostname.replace(/^\[|\]$/g, ''),
+      ...(publicOnly ? { lookup: publicLookup } : {}),
       port: u.port || 443,
       path: u.pathname + u.search,
       method,
