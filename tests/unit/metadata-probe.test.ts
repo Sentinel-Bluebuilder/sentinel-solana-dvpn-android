@@ -48,7 +48,8 @@ const nodePayload = (signer: string, operatorField = signer) => {
   st.signer = signer;
   st.payload = { node: nodeAddr, owner, program_id: PROGRAM_ID.toBase58(), operator: operatorField, expires_at: Math.floor(Date.now() / 1000) + 3600 };
 };
-const probe = () => probeNode({ address: nodeAddr, owner, uri });
+// The stand-in server is on this computer: listed addresses may not be, the lab override may.
+const probe = () => { process.env.DVPN_NODE_API_OVERRIDES = `${nodeAddr}=${uri}`; return probeNode({ address: nodeAddr, owner, uri }); };
 
 describe('probeNode signer', () => {
   it('owner-signed metadata is usable', async () => {

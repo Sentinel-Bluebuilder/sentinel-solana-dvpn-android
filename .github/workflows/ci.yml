@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 defaults:
   run:
@@ -50,6 +50,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --no-audit --no-fund && npm run build && npm run build:cli
+      - run: npm ci --no-audit --no-fund && npm run build && npm run build:cli && npm run build:android-main
       - name: Kotlin unit tests
         run: cd android && chmod +x gradlew && ./gradlew --no-daemon :app:testDebugUnitTest
