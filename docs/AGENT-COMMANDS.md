@@ -169,6 +169,8 @@ starts its 2-hour close. Exit 0:
 | `preflight` with action "Open diagnostics", "Open settings" or a "Repair drivers" sentence | `<cli> daemon doctor`, `<cli> daemon settings` or `<cli> daemon repair-drivers --yes`, each followed by `, then <cli> agent up --yes` |
 | `test-running` | `<cli> test stop, then <cli> agent up --yes` (a server test holds the VPN service) |
 | `rpc-busy` | `<cli> agent up --yes again in a minute (the network was busy)` |
+| `chain-unreachable` | `<cli> agent up --yes again in a minute (the Solana network could not be reached)` |
+| `payment-unknown` | `<cli> agent status --json (it lists your open deposits), then <cli> agent up --yes again in a moment` |
 | `spending-limit`, and `preflight` saying "Your spending approval is lower than this deposit" or "This device's spending limit is lower than this deposit" | `<cli> device setup --allowance <N> --yes (N = grant.allowance from "devnet-dvpn device show --json" divided by 1000000, plus the deposit, in tDVPN), then <cli> agent up --yes`. The approval only grows when N is above the current allowance. |
 | `price-changed`, `deposit-unusable`, `deposits-unread` | `<cli> agent up --yes again (nothing was paid; it reads the price fresh)`. Nothing was paid in each case. `price-changed`: the server's price rose above the deposit `agent up` showed. `deposit-unusable`: your open deposit with this server started closing, so it cannot be used, and a new one is never paid without being shown. `deposits-unread`: your open deposits could not be read, so no second deposit was opened beside one you may have. `--max-price` still caps the next try. |
 | `not-confirmed` | `<cli> agent up --yes (add --yes: nothing is paid without it)` |
@@ -198,8 +200,9 @@ starts its 2-hour close. Exit 0:
 | `tunnel-closing` | `<cli> agent up --yes again in a few seconds` |
 | `dns-apply` | `<cli> daemon set --dns-mode none --yes (the VPN's DNS off), then <cli> agent up --yes` |
 | `deposit-pending` | `<cli> agent up --yes again in a few minutes (it never pays twice)` |
-| `rpc-network`, `rpc-quota` | `<cli> daemon set --rpc <https url> --yes (the VPN service's Solana connection), then <cli> agent up --yes` |
-| `rpc-timeout` | `<cli> agent up --yes again in a minute; if it keeps failing, <cli> daemon set --rpc <https url> --yes (the VPN service's Solana connection), then <cli> agent up --yes` |
+| `rpc-network` | `<cli> agent status --json (it lists your open deposits), then <cli> daemon set --rpc <https url> --yes (the VPN service's Solana connection), then <cli> agent up --yes` |
+| `rpc-quota` | `<cli> daemon set --rpc <https url> --yes (the VPN service's Solana connection), then <cli> agent up --yes` |
+| `rpc-timeout` | `<cli> agent status --json (it lists your open deposits), then <cli> agent up --yes again in a minute; if it keeps failing, <cli> daemon set --rpc <https url> --yes (the VPN service's Solana connection), then <cli> agent up --yes` |
 | `chain-encoding`, `mode_not_voucher` | `<cli> agent up --basis per_hour --yes` (pay per hour instead) |
 | `mode_not_stream` | `<cli> agent up --basis per_gb --yes` |
 | `subscription_invalid` | `<cli> plans subscriptions, then <cli> agent up --plan <an active one> --yes, or <cli> agent up --yes without --plan` |

@@ -56,6 +56,8 @@ export const CONNECT_CODE_TO_RESULT: Readonly<Record<string, ResultCode>> = {
   preflight: 'PAYMENT_FAILED',
   // the Solana network
   'rpc-busy': 'SOLANA_BUSY',
+  'chain-unreachable': 'SOLANA_BUSY',
+  'payment-unknown': 'SERVICE_NOT_READY',
   'rpc-quota': 'SOLANA_BUSY',
   'rpc-timeout': 'SOLANA_BUSY',
   'rpc-network': 'SOLANA_BUSY',
