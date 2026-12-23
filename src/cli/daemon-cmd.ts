@@ -1,7 +1,7 @@
 // ─── `daemon` — the VPN service: version, doctor, drivers, init, install, settings, restore ───
 // Split from commands.ts (500-line rule); same services as the app's Diagnostics + Settings.
 import fs from 'node:fs';
-import { str, UsageError } from './args';
+import { str, requireValues, UsageError } from './args';
 import { confirm, need, walletRead, type Cmd } from './commands';
 import { restoreNetwork, adoptRunningSession } from '../main/services/connection';
 import { snapshot } from '../main/app-state';
@@ -59,6 +59,9 @@ export function driversMissingTail(r: DriverReport): string {
   const list = protos.length > 1 ? `${protos.slice(0, -1).join(', ')} and ${protos[protos.length - 1]}` : protos[0];
   return `Some drivers are missing: ${names.join(', ')}. Only ${list} servers need it; the others work now. To fix it: "daemon repair-drivers --yes".`;
 }
+
+/** Options of `daemon set` that need a value. Empty (`--dns=`, `--dns ""`) was read as not given: exit 0, nothing changed. */
+const SET_VALUES = ['kill-switch', 'allow-lan', 'whole-device', 'dns', 'dns-preset', 'dns-mode', 'basis', 'rpc', 'rpc-ws', 'escrow', 'prepay-mb', 'prepay-minutes', 'split-mode', 'split-apps', 'split-routes'] as const;
 
 export const daemonCmd: Cmd = async (a, o) => {
   const sub = a._[1] ?? 'version';
@@ -151,6 +154,7 @@ export const daemonCmd: Cmd = async (a, o) => {
     const redacted = { ...s, settings: { ...s.settings, ...(s.settings.rpcUrl ? { rpcUrl: redactRpcUrl(String(s.settings.rpcUrl)) } : {}), ...(s.settings.rpcWsUrl ? { rpcWsUrl: redactRpcUrl(String(s.settings.rpcWsUrl)) } : {}) } };
     o.print(s.readable ? shown.map(([k, v]) => `${k.padEnd(14)} ${human(k, v)}`).join('\n') : s.empty ? EMPTY_SETTINGS_COPY : 'Service settings are not readable as this user.', redacted);
   } else if (sub === 'set') {
+    requireValues(a, SET_VALUES);
     // Android: apps and addresses are chosen with `split set` / `split routes` (the VPN service), and
     // every protocol already covers the whole phone; the desktop flags would mean nothing there.
     if (isAndroid()) for (const k of ['whole-device', 'split-mode', 'split-apps', 'split-routes']) {
@@ -228,6 +232,7 @@ export const daemonCmd: Cmd = async (a, o) => {
     if (!r.ok) throw r.code === 'invalid-daemon-setting' ? new UsageError(r.error ?? 'Invalid setting.') : new Error(r.error);
     o.print(r.sessionEnded ? 'Applied and restarted. The VPN session ended with the restart: connect again.' : 'Applied and restarted.', r);
   } else if (sub === 'dns-check') {
+    requireValues(a, ['dns']);
     // Same probe as the Settings DNS picker: --dns preset|ip,ip, or the service's current servers.
     const dns = str(a, 'dns');
     if (dns && !DNS_PRESETS[dns] && /[g-z]/i.test(dns)) throw new UsageError(`unknown DNS preset "${dns}": use ${Object.keys(DNS_PRESETS).join(', ')} or IP addresses`);
