@@ -66,7 +66,7 @@ describe('confirmSignature', () => {
     vi.useFakeTimers();
     rpcCall.mockImplementation(async () => { throw exhausted(); });
     const p = confirmSignature('sig', 10_000, 'device_setup');
-    const assertion = expect(p).rejects.toThrow(/sent but not confirmed.*may still land/);
+    const assertion = expect(p).rejects.toMatchObject({ code: 'tx-unknown', message: expect.stringMatching(/sent but not confirmed.*may still land/) });
     await vi.advanceTimersByTimeAsync(70_000);
     await assertion;
   });

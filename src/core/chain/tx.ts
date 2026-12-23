@@ -23,6 +23,11 @@ const MAX_PRIORITY_FEE = 100_000; // µ-lamports / CU, dvpnctl's max_priority_fe
 const CONFIRM_TIMEOUT_MS = 60_000;
 const EXPIRY_RECHECK_MS = 2000;
 
+/** Sent, but the chain could not be read to the end: read the balances before anything is sent again. */
+export class TxUnknownError extends ShownError {
+  code = 'tx-unknown';
+}
+
 export const ALLOWED_PROGRAMS = [
   PROGRAM_ID,
   SystemProgram.programId,
@@ -139,7 +144,8 @@ export async function confirmSignature(signature: string, lastValidBlockHeight: 
     }
     await new Promise((r) => setTimeout(r, pause));
   }
-  throw new Error(`${label}: sent but not confirmed within ${CONFIRM_TIMEOUT_MS / 1000}s (signature ${signature}); it may still land, so check again before retrying${lastReadError ? `. Last read error: ${lastReadError}` : ''}`);
+  throw new TxUnknownError('{label}: sent but not confirmed within {secs} s (signature {signature}); it may still land. Check your balances before you try again, or it may be sent twice.{last}',
+    { label, secs: CONFIRM_TIMEOUT_MS / 1000, signature, last: lastReadError ? ` Last read error: ${lastReadError}` : '' });
 }
 
 export function encodeTx(tx: VersionedTransaction): string {
