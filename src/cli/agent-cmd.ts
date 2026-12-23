@@ -320,7 +320,7 @@ const up: Cmd = async (a, o) => {
   }
   const [wallet] = await Promise.all([refreshWallet(), refreshNodes({ probe: true })]);
   // A switch never re-picks the live server (Q0559: re-picking the same server can fail late and lift the kill switch).
-  const pool = filterNodes(nodeViews(), { ...inp, only }).filter((n) => !already || n.address !== already.node);
+  const pool = filterNodes(nodeViews(), { ...inp, only }).filter((n) => (!n.miscounted || n.address === inp.node) && (!already || n.address !== already.node));
   // The server that failed within 10 min is left out of the quick pick (never when --node names a server).
   const picked = inp.node ? null : withoutFailed(pickPool(pool, inp, !!subscription), recentFailed());
   const skipped = picked?.skipped ?? null;

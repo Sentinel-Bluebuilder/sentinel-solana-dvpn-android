@@ -26,6 +26,7 @@ import { RELOGIN_COPY } from '../../core/daemon/link-copy';
 import { applyMarkerFresh, beginServiceTransition, onTransitionBegan, onTransitionSettled, RESTARTING_COPY, serviceInTransition } from './service-transition';
 import { patch, setRedialFollow, setSplitInEffect, setWholeDeviceInEffect, snapshot, toast } from '../app-state';
 import { recordStart, recordEnd, closeEndedHistory } from './history';
+import { noteMiscounted } from './miscounted';
 import { claimForReuse, readSettlements, settleChannelSoon, settlesOnEnd } from './settlement';
 import { clearSystemProxy, setSystemProxy } from '../system/proxy';
 import { log } from '../logger';
@@ -488,6 +489,7 @@ async function testConnect(req: ConnectRequest, hooks: ConnectHooks): Promise<Re
     return { ok: true, data: toLive(s) };
   } catch (err) {
     const copy = isCancelled() ? connectErrorCopy('stop requested while connecting') : (asked ? connectErrorCopy : connectErrorBeforeStart)((err as Error).message);
+    if (copy.code === 'node-ledger') noteMiscounted(req.node);
     log.info('server test: connect failed', { node: req.node, code: copy.code, err: (err as Error).message, deposit, reused });
     testRun = null;
     return no(copy.message, copy.code, { paid: deposit !== null, ...(deposit ? { channel: deposit } : {}) });
@@ -759,6 +761,7 @@ async function connectTo(req: ConnectRequest): Promise<Result<LiveSession>> {
     // An expected refusal is not an app error: Cancel is info, and dvpnd refusing a second start while a
     // session is live (a switch racing a connect that is still coming up) is warn (Q0229).
     const level = copy.code === 'cancelled' ? 'info' : copy.code === 'session-active' ? 'warn' : 'error';
+    if (copy.code === 'node-ledger') noteMiscounted(req.node);
     log[level]('connect failed', { node: req.node, code: copy.code, err: (err as Error).message });
     // A failed start can leave the tunnel service up with no session: the computer is offline (gap #29).
     // A tunnel that belongs to a session dvpnd still runs (or is still bringing up) is that session's,
