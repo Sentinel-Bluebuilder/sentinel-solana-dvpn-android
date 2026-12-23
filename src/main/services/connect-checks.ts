@@ -239,11 +239,13 @@ export async function planLimitReached(subscription: string): Promise<{ max: num
   }
 }
 
-/** An unexpired ticket the daemon holds for this subscription and node (hash), if any. */
+/** The newest unexpired ticket the daemon holds for this subscription and node (hash) that no server refused, if any. */
 export async function heldTicket(subscription: string, node: string): Promise<string | null> {
   try {
     const now = Math.floor(Date.now() / 1000);
-    const t = (await daemon().listTickets()).find((x) => x.subscription === subscription && x.node === node && Number(x.expiresAt) > now + 60);
+    const t = (await daemon().listTickets())
+      .filter((x) => x.subscription === subscription && x.node === node && Number(x.expiresAt) > now + 60 && !reuseRefused(x.hash))
+      .sort((a, b) => Number(b.expiresAt) - Number(a.expiresAt))[0];
     return t?.hash ?? null;
   } catch (err) {
     log.warn('listTickets failed; requesting a new ticket', { err: (err as Error).message });
