@@ -65,7 +65,7 @@ CLI needs `--yes`). "Tests" = test scripts or unit tests that run the CLI comman
 | `node-test:history` | readonly | ipc.ts:176 `listRuns` `getRun` `nodeTestRunning` | `test history`, `test show` | **no CLI test** | NodeTest:305, NodeTest:313 |
 | `apps:list` | readonly | ipc.ts:125 `isArray` `listApps` `all` | `split apps` | **no CLI test** | SplitTunnel:209 |
 | `dns:probe` | readonly | ipc.ts:148 `isArray` `probeDns` `dnsProbeProblem` | `daemon dns-check` | **no CLI test** | no button: loaded by a screen |
-| `settle:list` | readonly | ipc.ts:137 `isWalletAddress` `tr` `readSettlements` | `settle list` | cli-settle-row.test.ts | Wallet:124, Wallet:162, Wallet:166 |
+| `settle:list` | readonly | ipc.ts:137 `isWalletAddress` `tr` `readSettlements` | `settle list` | cli-settle-row.test.ts | Wallet:124, Wallet:169, Wallet:173 |
 | `apps:pick` | local | ipc.ts:207 `getFocusedWindow` `pick` `matches` | none: MISSING | — | SplitTunnel:236 |
 | `settings:get` | local | ipc.ts:179 `getSettings` | `settings get` | **no CLI test** | no button: loaded by a screen |
 | `settings:set` | local | ipc.ts:180 `updateSettings` | `settings set` | **no CLI test** | components/PollSettings:36, components/PollSettings:43, components/SidebarFooter:78, components/SidebarFooter:81, Settings:176, Settings:182 +24 |
@@ -77,7 +77,7 @@ CLI needs `--yes`). "Tests" = test scripts or unit tests that run the CLI comman
 | `wallet:create` | local | ipc.ts:217 `createWallet` `refreshNow` | `wallet create` | agent-cmd.test.ts | Onboarding:245 |
 | `wallet:import` | local | ipc.ts:218 `importWallet` `refreshNow` | `wallet import` | **no CLI test** | Onboarding:229 |
 | `wallet:import-file` | local | ipc.ts:220 `getFocusedWindow` `tr` `only` | `wallet import` | **no CLI test** | Onboarding:253 |
-| `wallet:logout` | local | ipc.ts:234 `logout` `refreshWallet` | `wallet logout` | **no CLI test** | Onboarding:152, Wallet:170 |
+| `wallet:logout` | local | ipc.ts:234 `logout` `refreshWallet` | `wallet logout` | **no CLI test** | Onboarding:152, Wallet:177 |
 | `node-test:stop` | local | ipc.ts:178 `stopNodeTest` | `test stop` | **no CLI test** | NodeTest:245 |
 | `daemon-settings:apply` | privileged | ipc.ts:236 `getDaemonSettings` `redactUrls` `some` | `daemon set` | **no CLI test** | no button: loaded by a screen |
 | `daemon:init` | privileged | ipc.ts:248 `ownerAddress` `tr` `button` | `daemon init`, `daemon install`, `device register` | agent-cmd.test.ts, cli-device-register.test.ts | App:131, components/InstallServiceButton:25, Diagnostics:230, Onboarding:289, Onboarding:300, Onboarding:311 |
@@ -87,12 +87,12 @@ CLI needs `--yes`). "Tests" = test scripts or unit tests that run the CLI comman
 | `device:discard-setup` | local | ipc.ts:293 `discardSetup` `refreshWallet` | `device discard-setup` | cli-device-switch.test.ts | Diagnostics:242 |
 | `session:connect` | spend | ipc.ts:295 `connect` | `connect`, `connect --plan`, `connect --switch` | agent-cmd.test.ts, cli-action-hint.test.ts, cli-args-strict.test.ts, cli-audit-u23.test.ts | components/ConnectSheet:233, android/SplitTunnelAndroid:148, android/SplitTunnelAndroid:148, android/SplitTunnelAndroid:149 |
 | `session:disconnect` | spend | ipc.ts:296 `cancelConnect` `disconnect` | `disconnect`, `disconnect` | cli-disconnect-ks-persist.test.ts, cli-fresh-agent-wording.test.ts, reconcile-shown-session.test.ts | Home:212, Home:213 |
-| `device:setup` | spend | ipc.ts:298 `deviceSetup` `refreshNow` `wallet` | `device setup` | agent-cmd.test.ts, cli-audit-u23.test.ts, cli-fresh-agent-wording.test.ts, cli-round2.test.ts | Wallet:154 |
+| `device:setup` | spend | ipc.ts:298 `deviceSetup` `refreshNow` `wallet` | `device setup` | agent-cmd.test.ts, cli-audit-u23.test.ts, cli-fresh-agent-wording.test.ts, cli-round2.test.ts | Wallet:161 |
 | `device:setup-plan` | readonly | ipc.ts:297 `deviceSetupPlan` `getSettings` | `device plan` | **no CLI test** | Wallet:104 |
-| `device:revoke` | spend | ipc.ts:300 `revokeOtherDevice` `revokeDeviceAccess` | `device revoke` | **no CLI test** | Wallet:158, Wallet:162 |
+| `device:revoke` | spend | ipc.ts:300 `revokeOtherDevice` `revokeDeviceAccess` | `device revoke` | **no CLI test** | Wallet:165, Wallet:169 |
 | `plans:subscribe` | spend | ipc.ts:302 `closeSub` `subscribe` `amount` | `plans subscribe`, `plans close` | cli-audit-u23.test.ts | Plans:107, Plans:119 |
-| `settle:run` | spend | ipc.ts:304 `isWalletAddress` `tr` `AUDIT` | `settle run` | agent-cmd.test.ts, cli-fresh-agent-wording.test.ts, cli-round2.test.ts, cli-unknown-flags.test.ts | Activity:172, Wallet:166 |
-| `wallet:withdraw` | spend | ipc.ts:315 `withdraw` `readSettlements` `refreshNow` | `settle withdraw` | **no CLI test** | Wallet:150 |
+| `settle:run` | spend | ipc.ts:304 `isWalletAddress` `tr` `AUDIT` | `settle run` | agent-cmd.test.ts, cli-fresh-agent-wording.test.ts, cli-round2.test.ts, cli-unknown-flags.test.ts | Activity:172, Wallet:173 |
+| `wallet:withdraw` | spend | ipc.ts:315 `withdraw` `readSettlements` `refreshNow` | `settle withdraw` | **no CLI test** | Wallet:157 |
 | `channel:fund` | spend | ipc.ts:316 `fundChannel` | `channels fund` | cli-audit-u23.test.ts | Activity:189 |
 | `wallet:send` | spend | ipc.ts:317 `send` | `wallet send` | cli-audit-u23.test.ts | Wallet:146 |
 | `node-test:run` | spend | ipc.ts:319 `broadcast` `limit` `runNodeTest` | `test run` | **no CLI test** | NodeTest:326, NodeTest:338 |
@@ -390,19 +390,19 @@ CLI needs `--yes`). "Tests" = test scripts or unit tests that run the CLI comman
 | screens/Wallet.tsx:132 | button onClick | Refund that device\ |  | local |
 | screens/Wallet.tsx:141 | button onClick | Sign out of this wallet |  | local |
 | screens/Wallet.tsx:146 | ConfirmModal onConfirm | (no label) |  | `wallet:send` |
-| screens/Wallet.tsx:146 | ConfirmModal onClose | (no label) |  | local |
-| screens/Wallet.tsx:150 | ConfirmModal onConfirm | (no label) |  | `wallet:withdraw` |
-| screens/Wallet.tsx:150 | ConfirmModal onClose | (no label) |  | local |
-| screens/Wallet.tsx:154 | ConfirmModal onConfirm | (no label) |  | `device:setup` |
-| screens/Wallet.tsx:154 | ConfirmModal onClose | (no label) |  | local |
-| screens/Wallet.tsx:158 | ConfirmModal onConfirm | (no label) |  | `device:revoke` |
-| screens/Wallet.tsx:158 | ConfirmModal onClose | (no label) |  | local |
-| screens/Wallet.tsx:162 | ConfirmModal onConfirm | (no label) |  | `device:revoke`, `settle:list` |
-| screens/Wallet.tsx:162 | ConfirmModal onClose | (no label) |  | local |
-| screens/Wallet.tsx:166 | ConfirmModal onConfirm | (no label) |  | `settle:list`, `settle:run` |
-| screens/Wallet.tsx:166 | ConfirmModal onClose | (no label) |  | local |
-| screens/Wallet.tsx:170 | ConfirmModal onConfirm | (no label) |  | `wallet:logout` |
-| screens/Wallet.tsx:170 | ConfirmModal onClose | (no label) |  | local |
+| screens/Wallet.tsx:153 | ConfirmModal onClose | (no label) |  | local |
+| screens/Wallet.tsx:157 | ConfirmModal onConfirm | (no label) |  | `wallet:withdraw` |
+| screens/Wallet.tsx:157 | ConfirmModal onClose | (no label) |  | local |
+| screens/Wallet.tsx:161 | ConfirmModal onConfirm | (no label) |  | `device:setup` |
+| screens/Wallet.tsx:161 | ConfirmModal onClose | (no label) |  | local |
+| screens/Wallet.tsx:165 | ConfirmModal onConfirm | (no label) |  | `device:revoke` |
+| screens/Wallet.tsx:165 | ConfirmModal onClose | (no label) |  | local |
+| screens/Wallet.tsx:169 | ConfirmModal onConfirm | (no label) |  | `device:revoke`, `settle:list` |
+| screens/Wallet.tsx:169 | ConfirmModal onClose | (no label) |  | local |
+| screens/Wallet.tsx:173 | ConfirmModal onConfirm | (no label) |  | `settle:list`, `settle:run` |
+| screens/Wallet.tsx:173 | ConfirmModal onClose | (no label) |  | local |
+| screens/Wallet.tsx:177 | ConfirmModal onConfirm | (no label) |  | `wallet:logout` |
+| screens/Wallet.tsx:177 | ConfirmModal onClose | (no label) |  | local |
 | screens/android/AboutAndroid.tsx:32 | button onClick | sentinel.co |  | `app:open-external` |
 | screens/android/AboutAndroid.tsx:35 | button onClick | Open-source licences | `data-notices-open` | local |
 | screens/android/AboutAndroid.tsx:42 | button onClick | Close |  | local |
