@@ -86,17 +86,17 @@ describe('the refund follows by itself', () => {
   it('nothing happens while Solana is silent; once it answers the poll starts the refund and the wish is done', async () => {
     owed.markRefundOwed('OwnerA', NOW);
     s.silent = true;
-    await expect(readSettlements(undefined, { background: true })).rejects.toThrow(/RPC endpoints/);
+    await expect(readSettlements()).rejects.toThrow(/RPC endpoints/);
     expect(s.sent).toEqual([]);
     expect(owed.refundOwedAt('OwnerA')).toBe(NOW);
     s.silent = false;
-    await readSettlements(undefined, { background: true });
+    await readSettlements();
     await autoRefundIdle(NOW + 60_000);
     expect(s.sent).toEqual(['start:GbA']);
     expect(owed.refundOwedAt('OwnerA')).toBeNull();
   });
   it('control: without the wish the same per-GB deposit is kept for a reconnect', async () => {
-    await readSettlements(undefined, { background: true });
+    await readSettlements();
     await autoRefundIdle(NOW + 60 * 60_000);
     expect(s.sent).toEqual([]);
   });
