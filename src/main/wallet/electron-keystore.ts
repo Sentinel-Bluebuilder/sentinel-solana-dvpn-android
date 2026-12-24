@@ -1,5 +1,5 @@
 // ─── safeStorage KeyStore (desktop app) ───
-// Ported from sentinel-node-manager-solana services/wallet.ts: refuse to store
+// Refuse to store
 // the key when the OS cannot encrypt it.
 import { safeStorage } from 'electron';
 import fs from 'node:fs';

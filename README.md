@@ -2,7 +2,7 @@
 
 Devnet dVPN is a pure peer-to-peer dVPN app on the Sentinel Solana devnet protocol. Pick any server and pay it directly, or subscribe to any plan. No accounts, no servers in the middle. Kotlin shell + WebView UI + embedded Node and the `dvpnd` daemon. Built on [Sentinel](https://sentinel.co).
 
-AI agents: a released Android build cannot be driven from outside the app; the desktop guide is https://github.com/Sentinel-Bluebuilder/agentic-privacy-solana-devnet/blob/main/AGENTS.md
+AI agents: a released Android build cannot be driven from outside the app. The desktop apps can: see the commands of the [Linux app](https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-linux/blob/main/docs/AGENT-COMMANDS.md).
 
 ## Download
 
@@ -31,12 +31,9 @@ Download `SHA256SUMS` and the file(s) from the [release](https://github.com/Sent
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
-## Test results and known issues
+## Tests and changes
 
-Test results, the bug catalogue and open issues for every Sentinel dVPN client live in the testing-tools repository:
-
-- Results and tools: <https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-testing-tools>
-- Known issues for RC1/RC2: <https://github.com/Sentinel-Bluebuilder/sentinel-solana-dvpn-testing-tools/blob/main/docs/known-issues-rc1.md>
+The unit tests are in `tests/unit`. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
