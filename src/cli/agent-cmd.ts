@@ -60,7 +60,7 @@ export const LIMIT_NEXT = `${CLI} device setup --allowance <N> --yes (N = grant.
 export function nextFor(code: string | undefined, platform: string = process.platform, refusal?: { action?: string | null; error?: string | null; open?: PendingSettlement | null }): string {
   // E-22 (a): a deposit open with this server beats every code's mapping (clock skew answered "unauthorized" after it opened).
   // A refused deposit is being closed already: the step is a new one, with its price shown first.
-  if (refusal?.open && code !== 'deposit-refused') return openDepositNext(refusal.open);
+  if (refusal?.open && code !== 'deposit-refused') return openDepositNext(refusal.open, CUT_CODES.has(code ?? ''));
   // E-6: a 'preflight' refusal carries the app's button (Open settings / Open diagnostics / Repair drivers): its command.
   if (code === 'preflight' && refusal) {
     const hint = cliActionHint(refusal.action, refusal.error ?? '');
@@ -118,10 +118,20 @@ const SET_RPC = `${CLI} daemon set --rpc <https url> --yes (the VPN service's So
 const LOOK_FIRST = `${CLI} agent status --json (it lists your open deposits), then `;
 const SETUP = `${CLI} device setup --yes, then ${CLI} agent up --yes`;
 /** E-22 (a): what an open deposit means for the next step. Per-hour bills until closed, so it is named first. */
-export function openDepositNext(d: PendingSettlement): string {
+/** The tunnel did not carry traffic: often a network that recognises the protocol and cuts it. */
+const CUT_CODES: ReadonlySet<string> = new Set(['tunnel-failed', 'tunnel-dead', 'tunnel-mtu']);
+/** The same suggestion for every protocol: some of the messages named another one, others did not. */
+export function withProtocolHint(message: string, code: string | undefined): string {
+  if (!CUT_CODES.has(code ?? '') || /another protocol|with V2Ray or Xray/i.test(message)) return message;
+  return `${message.trimEnd()} Another protocol may work in this network.`;
+}
+export function openDepositNext(d: PendingSettlement, cut = false): string {
   const perHour = d.mode === MODE_STREAM;
   const refund = d.status === 'closing' && d.readyAt ? `refunds the unused part after ${new Date(d.readyAt * 1000).toISOString()}` : perHour ? 'refunds the unused part at once (per hour: it bills until closed)' : 'refunds the unused part 2 h after it starts the close (per GB)';
-  return `a deposit of ${tdvpn(d.escrow)} tDVPN is open with this server (${d.channel}): ${CLI} agent up --yes picks another node (this server is skipped), or ${CLI} agent down --yes closes it and ${refund}`;
+  const pick = cut
+    ? `${CLI} agent up --protocol <another protocol> --yes tries one this network may let through (${CLI} daemon drivers lists the ready ones)`
+    : `${CLI} agent up --yes picks another node (this server is skipped)`;
+  return `a deposit of ${tdvpn(d.escrow)} tDVPN is open with this server (${d.channel}): ${pick}, or ${CLI} agent down --yes closes it and ${refund}`;
 }
 /** E-22 (a): after a failed start, the deposit (if any) open with that server. Never throws: on a failed read, null. */
 async function openDepositOn(node: string, code: string | undefined): Promise<PendingSettlement | null> {
@@ -384,7 +394,7 @@ const upOnce: Cmd = async (a, o) => {
     // E-37: a failure after the deposit is the server's refusal, not "unknown"; that server is skipped next time.
     const generic = !r.code || r.code === 'unknown' || r.code === 'connect-failed';
     if (open && generic) recordFailed(node!.address, 'node-refused');
-    fail(r.error ?? 'Connect failed.', open && generic ? 'node-refused' : r.code ?? 'connect-failed', nextFor(isLimitShort(r.error ?? '', r.code) ? 'spending-limit' : r.code, process.platform, { action: (r as { action?: string }).action, error: r.error, open }));
+    fail(withProtocolHint(r.error ?? 'Connect failed.', r.code), open && generic ? 'node-refused' : r.code ?? 'connect-failed', nextFor(isLimitShort(r.error ?? '', r.code) ? 'spending-limit' : r.code, process.platform, { action: (r as { action?: string }).action, error: r.error, open }));
   }
   const ans = upAnswer(r.data!, node!.countryCode, deposit, await exitIp(r.data!.id), homeIp(), sessionWholeDevice(r.data!));
   if (blockedBefore) ans.blockedBefore = true;
@@ -563,7 +573,7 @@ const status: Cmd = async (_a, o) => {
   const ip = live ? await exitIp(live.id) : null;
   // E-35 / E-36: a session whose exit address is this computer's own is not tunnelled; one the server ended says why.
   const liveStopped = !!live && exitIsDirect(ip, homeIp());
-  const ended = !live ? endedByServer() : null;
+  const ended = !live && !sessionStateUnknown() ? endedByServer() : null;
   const stopped = liveStopped ? { node: live!.node, session: live!.id, reason: 'the exit address is this computer\'s own' } : ended ? { node: ended.node, session: null, reason: ended.reason } : null;
   const stopKind = ended ? endKind(ended.reason) ?? 'no-answer' : 'no-answer';
   if (ended) recordFailed(ended.node, stopKind); // never for a session the service still runs
@@ -571,14 +581,18 @@ const status: Cmd = async (_a, o) => {
   const blocked = !live && !sessionStateUnknown() && await noInternet();
   const missing = owner ? null : walletMissing();
   const dNext = !connected && deposits ? depositNext(deposits) : null;
-  const next = stopped ? SERVER_STOPPED_NEXT : dNext ?? statusNext({ owner, wallet, live: connected, reachable: d.reachable, device: d.device, blocked, noWalletNext: missing?.next, reconnectNext: reconnectBlockedNext(snapshot().conn) });
+  // Blocked: the way out of the block comes first, the reconnect or the deposit step goes to alsoNext.
+  const blockedDeposit = blocked && !!dNext && !stopped;
+  const stoppedAlso = blocked ? `then ${CLI} agent up --yes to reconnect, or ${CLI} agent down --yes to close the deposit` : SERVER_STOPPED_ALSO;
+  const next = blocked && (stopped || blockedDeposit) ? `${CLI} daemon restore-network` : stopped ? SERVER_STOPPED_NEXT : dNext ?? statusNext({ owner, wallet, live: connected, reachable: d.reachable, device: d.device, blocked, noWalletNext: missing?.next, reconnectNext: reconnectBlockedNext(snapshot().conn) });
   const message = stopped ? `${liveStopped ? NOT_THROUGH_NODE : END_MESSAGE[stopKind]} ${depositSafe(deposits ?? [])}` : null;
   const ans = {
     ok: true, address: owner, ...(missing?.code === 'keyfile-missing' ? { keyfileMissing: missing.message } : {}), sol: wallet ? sol(wallet.ownerLamports) : null, tdvpn: wallet ? tdvpn(wallet.ownerTdvpn) : null,
     refundable: wallet ? tdvpn(wallet.userBalance) : null, device: d.device, service: d.reachable,
     connected, ...(connected && live ? { session: live.id, node: live.node, protocol: live.service, spent: tdvpn(live.spent), exitIp: ip?.ip ?? null, wholeDevice: sessionWholeDevice(live), socks: live.proxyEndpoint && !isAndroid() ? `socks5h://${live.proxyEndpoint}` : null } : {}),
     ...(live && sessionWarningCopy(live.warning) ? { warning: live.warning, warningNote: sessionWarningCopy(live.warning) } : {}),
-    ...(stopped ? { code: stopKind, message, serverStopped: stopped, alsoNext: SERVER_STOPPED_ALSO } : {}),
+    ...(stopped ? { code: stopKind, message, serverStopped: stopped, alsoNext: stoppedAlso } : {}),
+    ...(blockedDeposit ? { alsoNext: `then ${dNext}` } : {}),
     ...(deposits?.length && depositRows(deposits).length ? { deposits: depositRows(deposits) } : {}),
     // A read that missed the budget (slow public RPC) looked like "no deposits": say it was not read.
     ...(owner && deposits === null ? { depositsUnread: true, depositsNote: `not read: the network did not answer in time, so open deposits may be missing here; ${CLI} settle list --json reads them` } : {}),
