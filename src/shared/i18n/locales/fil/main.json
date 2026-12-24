@@ -29,7 +29,7 @@
   "Connecting stopped": "Huminto ang pagkonekta",
   "Could not prepare the terminal: {message}": "Hindi maihanda ang terminal: {message}",
   "Could not read the device key.": "Hindi mabasa ang device key.",
-  "Could not read this plan's server list: {split}": "Hindi mabasa ang listahan ng server ng plan na ito: {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "Hindi mabasa ang listahan ng server ng plan na ito. Subukan ulit mamaya o pumili ng ibang plan.",
   "Disconnect first: a test uses the VPN service, which runs one session at a time.": "Putulin muna ang koneksyon: gumagamit ang test ng serbisyo ng VPN, na isang session lang ang pinapatakbo sa isang pagkakataon.",
   "Disconnect the current session first.": "Putulin muna ang koneksyon ng kasalukuyang session.",
   "Drivers are installed by the Windows app only.": "Ang Windows app lang ang nag-i-install ng mga driver.",

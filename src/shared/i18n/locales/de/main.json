@@ -40,7 +40,7 @@
   "Could not read the device key.": "Der Geräteschlüssel konnte nicht gelesen werden.",
   "Could not read the service's device key (unreadable output: {message}). Enter its address instead.": "Der Geräteschlüssel des Dienstes konnte nicht gelesen werden (unlesbare Ausgabe: {message}). Geben Sie stattdessen seine Adresse ein.",
   "Could not read the service's device key ({slice}). Enter its address instead.": "Der Geräteschlüssel des Dienstes konnte nicht gelesen werden ({slice}). Geben Sie stattdessen seine Adresse ein.",
-  "Could not read this plan's server list: {split}": "Die Serverliste dieses Tarifs konnte nicht gelesen werden: {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "Die Serverliste dieses Tarifs konnte nicht gelesen werden. Versuchen Sie es später erneut oder wählen Sie einen anderen Tarif.",
   "Could not set up payments for this computer: {lastAutoError}": "Zahlungen für diesen Computer konnten nicht eingerichtet werden: {lastAutoError}",
   "Could not set up the VPN service. Try again, or send the log from Diagnostics (unreadable output: {message}).": "Der VPN-Dienst konnte nicht eingerichtet werden. Versuchen Sie es erneut oder senden Sie das Protokoll aus „Diagnose“ (unlesbare Ausgabe: {message}).",
   "Could not set up the VPN service. Try again, or send the log from Diagnostics ({slice}).": "Der VPN-Dienst konnte nicht eingerichtet werden. Versuchen Sie es erneut oder senden Sie das Protokoll aus „Diagnose“ ({slice}).",

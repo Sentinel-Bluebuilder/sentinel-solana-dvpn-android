@@ -29,7 +29,7 @@
   "Connecting stopped": "Sambungan dihentikan",
   "Could not prepare the terminal: {message}": "Tidak dapat menyediakan terminal: {message}",
   "Could not read the device key.": "Tidak dapat membaca kunci peranti.",
-  "Could not read this plan's server list: {split}": "Tidak dapat membaca senarai pelayan pelan ini: {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "Tidak dapat membaca senarai pelayan pelan ini. Cuba lagi kemudian atau pilih pelan lain.",
   "Disconnect first: a test uses the VPN service, which runs one session at a time.": "Putuskan sambungan dahulu: ujian menggunakan perkhidmatan VPN, yang menjalankan satu sesi pada satu masa.",
   "Disconnect the current session first.": "Putuskan sambungan sesi semasa dahulu.",
   "Drivers are installed by the Windows app only.": "Pemacu dipasang oleh apl Windows sahaja.",

@@ -40,7 +40,7 @@
   "Could not read the device key.": "Tidak dapat membaca kunci perangkat.",
   "Could not read the service's device key (unreadable output: {message}). Enter its address instead.": "Tidak dapat membaca kunci perangkat layanan (output tidak terbaca: {message}). Masukkan alamatnya saja.",
   "Could not read the service's device key ({slice}). Enter its address instead.": "Tidak dapat membaca kunci perangkat layanan ({slice}). Masukkan alamatnya saja.",
-  "Could not read this plan's server list: {split}": "Tidak dapat membaca daftar server paket ini: {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "Tidak dapat membaca daftar server paket ini. Coba lagi nanti atau pilih paket lain.",
   "Could not set up payments for this computer: {lastAutoError}": "Tidak dapat menyiapkan pembayaran untuk komputer ini: {lastAutoError}",
   "Could not set up the VPN service. Try again, or send the log from Diagnostics (unreadable output: {message}).": "Tidak dapat menyiapkan layanan VPN. Coba lagi, atau kirim log dari Diagnostik (keluaran tidak terbaca: {message}).",
   "Could not set up the VPN service. Try again, or send the log from Diagnostics ({slice}).": "Tidak dapat menyiapkan layanan VPN. Coba lagi, atau kirim log dari Diagnostik ({slice}).",

@@ -29,7 +29,7 @@
   "Connecting stopped": "இணைப்பது நிறுத்தப்பட்டது",
   "Could not prepare the terminal: {message}": "டெர்மினலைத் தயார்செய்ய முடியவில்லை: {message}",
   "Could not read the device key.": "சாதன விசையைப் படிக்க முடியவில்லை.",
-  "Could not read this plan's server list: {split}": "இந்தத் திட்டத்தின் சேவையகப் பட்டியலைப் படிக்க முடியவில்லை: {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "இந்தத் திட்டத்தின் சேவையகப் பட்டியலைப் படிக்க முடியவில்லை. பிறகு மீண்டும் முயலவும் அல்லது வேறு திட்டத்தைத் தேர்ந்தெடுக்கவும்.",
   "Disconnect first: a test uses the VPN service, which runs one session at a time.": "முதலில் துண்டிக்கவும்: சோதனை VPN சேவையைப் பயன்படுத்துகிறது, அது ஒரே நேரத்தில் ஓர் அமர்வை மட்டுமே இயக்கும்.",
   "Disconnect the current session first.": "முதலில் தற்போதைய அமர்வைத் துண்டிக்கவும்.",
   "Drivers are installed by the Windows app only.": "இயக்கிகள் Windows ஆப்பால் மட்டுமே நிறுவப்படும்.",

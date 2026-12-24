@@ -29,7 +29,7 @@
   "Connecting stopped": "Connexion arrêtée",
   "Could not prepare the terminal: {message}": "Impossible de préparer le terminal : {message}",
   "Could not read the device key.": "Impossible de lire la clé de l'appareil.",
-  "Could not read this plan's server list: {split}": "Impossible de lire la liste des serveurs de ce forfait : {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "Impossible de lire la liste des serveurs de ce forfait. Réessayez plus tard ou choisissez un autre forfait.",
   "Disconnect first: a test uses the VPN service, which runs one session at a time.": "Déconnectez-vous d'abord : un test utilise le service VPN, qui gère une session à la fois.",
   "Disconnect the current session first.": "Déconnectez d'abord la session actuelle.",
   "Drivers are installed by the Windows app only.": "Les pilotes ne sont installés que par l'application Windows.",

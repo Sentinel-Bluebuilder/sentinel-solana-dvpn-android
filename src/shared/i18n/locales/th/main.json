@@ -29,7 +29,7 @@
   "Connecting stopped": "การเชื่อมต่อหยุดลง",
   "Could not prepare the terminal: {message}": "เตรียมเทอร์มินัลไม่ได้: {message}",
   "Could not read the device key.": "อ่านคีย์อุปกรณ์ไม่ได้",
-  "Could not read this plan's server list: {split}": "อ่านรายการเซิร์ฟเวอร์ของแพ็กเกจนี้ไม่ได้: {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "อ่านรายการเซิร์ฟเวอร์ของแพ็กเกจนี้ไม่ได้ ลองอีกครั้งภายหลังหรือเลือกแพ็กเกจอื่น",
   "Disconnect first: a test uses the VPN service, which runs one session at a time.": "ยกเลิกการเชื่อมต่อก่อน: การทดสอบใช้บริการ VPN ซึ่งทำงานได้ครั้งละหนึ่งเซสชัน",
   "Disconnect the current session first.": "ยกเลิกการเชื่อมต่อเซสชันปัจจุบันก่อน",
   "Drivers are installed by the Windows app only.": "ไดรเวอร์ติดตั้งได้จากแอป Windows เท่านั้น",

@@ -29,7 +29,7 @@
   "Connecting stopped": "연결 중단됨",
   "Could not prepare the terminal: {message}": "터미널을 준비할 수 없었어요: {message}",
   "Could not read the device key.": "기기 키를 읽을 수 없었어요.",
-  "Could not read this plan's server list: {split}": "이 요금제의 서버 목록을 읽을 수 없었어요: {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "이 요금제의 서버 목록을 읽을 수 없었어요. 나중에 다시 시도하거나 다른 요금제를 고르세요.",
   "Disconnect first: a test uses the VPN service, which runs one session at a time.": "먼저 연결 해제하세요. 테스트는 VPN 서비스를 사용하며, VPN 서비스는 한 번에 세션 하나만 실행해요.",
   "Disconnect the current session first.": "먼저 현재 세션을 연결 해제하세요.",
   "Drivers are installed by the Windows app only.": "드라이버는 Windows 앱만 설치해요.",

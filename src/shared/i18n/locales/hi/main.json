@@ -40,7 +40,7 @@
   "Could not read the device key.": "डिवाइस की चाबी पढ़ी नहीं जा सकी।",
   "Could not read the service's device key (unreadable output: {message}). Enter its address instead.": "सेवा की डिवाइस चाबी पढ़ी नहीं जा सकी (न पढ़ा जा सकने वाला आउटपुट: {message})। इसकी जगह उसका एड्रेस डालें।",
   "Could not read the service's device key ({slice}). Enter its address instead.": "सेवा की डिवाइस चाबी पढ़ी नहीं जा सकी ({slice})। इसकी जगह उसका एड्रेस डालें।",
-  "Could not read this plan's server list: {split}": "इस प्लान की सर्वर लिस्ट पढ़ी नहीं जा सकी: {split}",
+  "Could not read this plan's server list. Try again later or pick another plan.": "इस प्लान की सर्वर लिस्ट पढ़ी नहीं जा सकी। बाद में कोशिश करें या कोई दूसरा प्लान चुनें।",
   "Could not set up payments for this computer: {lastAutoError}": "इस कंप्यूटर के लिए भुगतान सेट अप नहीं हो सका: {lastAutoError}",
   "Could not set up the VPN service. Try again, or send the log from Diagnostics (unreadable output: {message}).": "वीपीएन सेवा सेट अप नहीं हो सकी। फिर से कोशिश करें, या डायग्नोस्टिक्स से लॉग भेजें (न पढ़ा जा सकने वाला आउटपुट: {message})।",
   "Could not set up the VPN service. Try again, or send the log from Diagnostics ({slice}).": "वीपीएन सेवा सेट अप नहीं हो सकी। फिर से कोशिश करें, या डायग्नोस्टिक्स से लॉग भेजें ({slice})।",
