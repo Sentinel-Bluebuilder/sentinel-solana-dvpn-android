@@ -491,10 +491,13 @@
   "{done} of {total}": "{done}/{total}",
   "{endpoint} could not reach {target} (SOCKS reply {buf})": "{endpoint} 無法連線 {target}（SOCKS 回應 {buf}）",
   "{endpoint} is not a no-auth SOCKS5 proxy": "{endpoint} 不是無需認證的 SOCKS5 代理",
+  "{h} h": "{h} 小時",
+  "{h} h {m} min": "{h} 小時 {m} 分鐘",
   "{mbps} Mbps ({share}% of your speed without VPN).": "{mbps} Mbps（為不使用 VPN 時速度的 {share}%）。",
   "{mbps} Mbps, under the {slow} Mbps a working server reaches ({share}% of your speed without VPN).": "{mbps} Mbps，低於可用伺服器能達到的 {slow} Mbps（為不使用 VPN 時速度的 {share}%）。",
   "{mbps} Mbps, under the {slow} Mbps a working server reaches.": "{mbps} Mbps，低於可用伺服器能達到的 {slow} Mbps。",
   "{mbps} Mbps.": "{mbps} Mbps。",
+  "{m} min": "{m} 分鐘",
   "{newKey} holds a different key than {oldKey}": "{newKey} 中的金鑰與 {oldKey} 不同",
   "{n} address ranges\u0005plural": {
     "other": "{n} 個位址範圍"

@@ -491,10 +491,13 @@
   "{done} of {total}": "{done} daripada {total}",
   "{endpoint} could not reach {target} (SOCKS reply {buf})": "{endpoint} tidak dapat mencapai {target} (jawapan SOCKS {buf})",
   "{endpoint} is not a no-auth SOCKS5 proxy": "{endpoint} bukan proksi SOCKS5 tanpa pengesahan",
+  "{h} h": "{h} jam",
+  "{h} h {m} min": "{h} jam {m} minit",
   "{mbps} Mbps ({share}% of your speed without VPN).": "{mbps} Mbps ({share}% daripada kelajuan anda tanpa VPN).",
   "{mbps} Mbps, under the {slow} Mbps a working server reaches ({share}% of your speed without VPN).": "{mbps} Mbps, di bawah {slow} Mbps yang dicapai oleh pelayan yang berfungsi ({share}% daripada kelajuan anda tanpa VPN).",
   "{mbps} Mbps, under the {slow} Mbps a working server reaches.": "{mbps} Mbps, di bawah {slow} Mbps yang dicapai oleh pelayan yang berfungsi.",
   "{mbps} Mbps.": "{mbps} Mbps.",
+  "{m} min": "{m} minit",
   "{newKey} holds a different key than {oldKey}": "{newKey} memegang kunci yang berbeza daripada {oldKey}",
   "{n} address ranges\u0005plural": {
     "other": "{n} julat alamat"
