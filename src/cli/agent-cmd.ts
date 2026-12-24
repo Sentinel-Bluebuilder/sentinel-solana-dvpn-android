@@ -13,7 +13,8 @@ import { snapshot } from '../main/app-state';
 import { runJobNow } from '../main/scheduler';
 import { refreshWallet } from '../main/services/wallet';
 import { refreshNodes, nodeViews } from '../main/services/nodes';
-import { connect, adoptRunningSession, sessionStateUnknown } from '../main/services/connection';
+import { connect, adoptRunningSession, sessionStateUnknown, stopOtherConnect, connectRunningElsewhere } from '../main/services/connection';
+import { cancelRequested, clearConnecting, markConnecting, otherConnect } from '../main/services/connect-marker';
 import { readSettlements, runSettlement, settleOwedRefund } from '../main/services/settlement';
 import { markRefundOwed, refundOwedAt } from '../main/services/refund-owed';
 import { refreshSubscriptions, roster } from '../main/services/plans';
@@ -40,6 +41,7 @@ import { isAndroid } from '../shared/is-android';
 import type { LiveSession, NodeView, PendingSettlement } from '../shared/types';
 import { PREFLIGHT_CODES, sessionWarningCopy } from '../core/session/state';
 import { log } from '../main/logger';
+import { getHost } from '../main/host';
 
 // How the agent runs this CLI. macOS has /usr/local/bin/devnet-dvpn only after `daemon install`; before that
 // the app's shim (Contents/Resources/bin/devnet-dvpn) can export its own path here (the testing team review).
@@ -282,7 +284,36 @@ async function exitIp(sid: string): Promise<{ ip: string; directIp?: string | nu
 }
 
 // ─── agent up ───
+/** From its first step an `agent up --yes` shows as a connect in progress, long before connect() marks itself, so that a
+ *  Disconnect elsewhere finds it. A connect of another process (the window) keeps its own marker. */
+function showConnecting(): { done: () => void } {
+  const dir = markerDirOf();
+  if (!dir || otherConnect(dir)) return { done: () => undefined };
+  markConnecting(dir, 'agent up');
+  return { done: () => clearConnecting(dir) };
+}
+function markerDirOf(): string | null {
+  try {
+    return getHost().dataDir;
+  } catch (err) {
+    log.warn(`agent up: no data dir, so another command cannot stop this connect: ${(err as Error).message}`);
+    return null;
+  }
+}
+/** Nothing is signed any more once `agent down` or Disconnect asked for a stop. connect() looks again before it pays. */
+function stopIfAsked(): void {
+  const dir = markerDirOf();
+  if (dir && cancelRequested(dir)) fail('Connecting was stopped by a disconnect on this computer. Nothing was paid.', 'cancelled', nextFor('cancelled'));
+}
 const up: Cmd = async (a, o) => {
+  const shown = flag(a, 'yes') ? showConnecting() : null; // a preview pays nothing
+  try {
+    await upOnce(a, o);
+  } finally {
+    shown?.done();
+  }
+};
+const upOnce: Cmd = async (a, o) => {
   const s = getSettings();
   const inp = agentInputs(a, { basis: s.defaultBasis, gb: s.defaultGb, hours: s.defaultHours });
   const owner = ownerAddress();
@@ -344,6 +375,7 @@ const up: Cmd = async (a, o) => {
   if (rivals.length) process.stderr.write(`Warning: another VPN is on (${rivals.join(', ')}). Turn it off first: two VPNs fight over the same traffic.\n`);
   // M13: an agent that reconnected out of a held block is told so (connect() itself refuses a block it cannot lift).
   const blockedBefore = !already && await noInternet();
+  stopIfAsked();
   const r = await connect({ node: node!.address, basis: inp.basis, units: inp.units, confirmed: true, subscription, ...(already ? { switch: true } : {}), ...(subscription ? {} : { shownEscrow: c.escrow }) });
   // 'preflight' carries the same shortfall by text (cost.ts fundingBlocker).
   if (!r.ok) {
@@ -369,7 +401,7 @@ const DOWN_PLAN_MS = 30_000;
 
 /** What `agent down` would do (exit 2). Settling signs transactions with the agent's key, so nothing runs without --yes. */
 async function downPlan(a: Args, o: Parameters<Cmd>[1], live: LiveSession | null | undefined): Promise<void> {
-  const start = live ? `Disconnect from ${live.node}, then c` : 'C';
+  const start = `${connectRunningElsewhere() ? 'Stop the connect that is running on this computer. ' : ''}${live ? `Disconnect from ${live.node}, then c` : 'C'}`;
   let rows: PendingSettlement[] | null = null;
   try {
     rows = (await within(readSettlements(), DOWN_PLAN_MS, 'reading deposits')) ?? null;
@@ -413,11 +445,18 @@ const down: Cmd = async (a, o) => {
     fail('No wallet, so the deposits cannot be read or closed.', 'no-wallet', `${CLI} disconnect to leave the VPN now; ${CLI} wallet import <file> (the wallet that paid), then ${CLI} agent down --yes to close the deposits`);
   }
   await adoptRunningSession();
-  const live = snapshot().session;
-  const spent = live?.spent ?? null;
+  let live = snapshot().session;
   // Leaving the VPN never waits for the chain: with --yes nothing is read before the disconnect. Only the plan reads,
   // and with no answer it says so instead of failing.
   if (!flag(a, 'yes')) await downPlan(a, o, live);
+  // A connect still on its way (another command, or the window) would bring the VPN up after this answer and pay for it.
+  const other = await stopOtherConnect();
+  if (other.stopped) {
+    if (!other.ended) fail('Another connect on this computer did not stop within a minute, so the VPN may still come up and its deposit bills. Nothing was disconnected or closed.', 'stop-failed', `${CLI} agent down --yes`);
+    await adoptRunningSession(); // it may have come up before the stop landed: it is ended below like any session
+    live = snapshot().session;
+  }
+  const spent = live?.spent ?? null;
   let stopped: unknown = null;
   // `disconnect` as is (it also puts back a system proxy left with no session, and releases the kill switch unless persist).
   try {
@@ -452,7 +491,7 @@ const down: Cmd = async (a, o) => {
   const readyAt = left.reduce((t, x) => Math.max(t, x.readyAt ?? 0), 0);
   const next = readyAt ? `${CLI} settle run --yes after ${new Date(readyAt * 1000).toISOString()} (a closing deposit waits 2 h), then ${CLI} settle withdraw --yes`
       : left.length ? `${CLI} settle list` : `${CLI} agent up --yes to connect again`;
-  const ans = { ok: true, disconnected: stopped, spent: spent === null ? null : tdvpn(spent), refundable: tdvpn(refundable), readyAt: readyAt || null, signatures, pending: left, next };
+  const ans = { ok: true, disconnected: stopped, ...(other.stopped ? { stoppedConnect: true } : {}), spent: spent === null ? null : tdvpn(spent), refundable: tdvpn(refundable), readyAt: readyAt || null, signatures, pending: left, next };
   o.print(`Disconnected.${spent !== null ? ` Spent ${tdvpn(spent)} tDVPN.` : ''} Refundable ${tdvpn(refundable)} tDVPN.\nNext: ${next}`, ans);
 };
 
