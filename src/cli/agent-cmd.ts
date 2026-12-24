@@ -8,6 +8,7 @@
 import { str, whole, flag, UsageError, type Args, requireValues } from './args';
 import { confirm, disconnectCmd, type Cmd } from './commands';
 import { within, internetProbe, STATUS_NET_BUDGET_MS, reconnectBlockedNext } from './status-cmd';
+import { notKnownList, statusLeft } from './status-budget';
 import { cliActionHint, isLimitShort } from './action-hint';
 import { snapshot } from '../main/app-state';
 import { runJobNow } from '../main/scheduler';
@@ -298,8 +299,8 @@ function homeIp(): string | null {
   return snapshot().homeIp;
 }
 
-async function exitIp(sid: string): Promise<{ ip: string; directIp?: string | null; viaProxy?: boolean } | null> {
-  await within(runJobNow('ip'), IP_WAIT_MS, 'the exit IP check');
+async function exitIp(sid: string, waitMs = IP_WAIT_MS): Promise<{ ip: string; directIp?: string | null; viaProxy?: boolean } | null> {
+  await within(runJobNow('ip'), waitMs, 'the exit IP check');
   const p = snapshot().publicIp;
   return p && p.sid === sid ? p : null;
 }
@@ -578,32 +579,38 @@ function endedByServer(now = Date.now()): { node: string; endedAt: number; reaso
 }
 
 const status: Cmd = async (_a, o) => {
+  let sessionRead = false;
   const owner = ownerAddress();
   const [wallet, deposits] = await Promise.all([
     owner ? within(refreshWallet(), STATUS_NET_BUDGET_MS, 'the wallet read') : Promise.resolve(null),
     owner ? readDeposits() : Promise.resolve(null),
-    within(adoptRunningSession({ watch: false }), STATUS_NET_BUDGET_MS, 'reading the daemon session'),
+    within(adoptRunningSession({ watch: false }).then(() => { sessionRead = true; }), STATUS_NET_BUDGET_MS, 'reading the daemon session'),
   ]);
   // An earlier `agent down` could not reach Solana: the refund it asked for starts now that the deposits can be read.
   const refundDone = owner && deposits && refundOwedAt(owner) !== null ? await owedRefundNow() : null;
   const live = snapshot().session;
   const d = daemonInfo();
-  const ip = live ? await exitIp(live.id) : null;
+  const ipWait = statusLeft(IP_WAIT_MS), ipFrom = Date.now();
+  const ip = live ? await exitIp(live.id, ipWait) : null;
+  const ipLate = !!live && !ip && Date.now() - ipFrom >= ipWait - 50; // out of time; null at once = the check is off
+  // The service did not answer in time: it may be reconnecting. Never "no session", never a step that pays.
+  const notSure = !live && (!sessionRead || sessionStateUnknown());
   // E-35 / E-36: a session whose exit address is this computer's own is not tunnelled; one the server ended says why.
   const liveStopped = !!live && exitIsDirect(ip, homeIp());
-  const ended = !live && !sessionStateUnknown() ? endedByServer() : null;
+  const ended = !live && !notSure ? endedByServer() : null;
   const stopped = liveStopped ? { node: live!.node, session: live!.id, reason: 'the exit address is this computer\'s own' } : ended ? { node: ended.node, session: null, reason: ended.reason } : null;
   const stopKind = ended ? endKind(ended.reason) ?? 'no-answer' : 'no-answer';
   if (ended) recordFailed(ended.node, stopKind); // never for a session the service still runs
   const connected = !!live && !liveStopped;
-  const blocked = !live && !sessionStateUnknown() && await noInternet();
+  const blocked = !live && !notSure && await noInternet();
   const missing = owner ? null : walletMissing();
   const dNext = !connected && deposits ? depositNext(deposits) : null;
   // Blocked: the way out of the block comes first, the reconnect or the deposit step goes to alsoNext.
   const blockedDeposit = blocked && !!dNext && !stopped;
   const stoppedAlso = blocked ? `then ${CLI} agent up --yes to reconnect, or ${CLI} agent down --yes to close the deposit` : SERVER_STOPPED_ALSO;
-  const next = blocked && (stopped || blockedDeposit) ? `${CLI} daemon restore-network` : stopped ? SERVER_STOPPED_NEXT : dNext ?? statusNext({ owner, wallet, live: connected, reachable: d.reachable, device: d.device, blocked, noWalletNext: missing?.next, reconnectNext: reconnectBlockedNext(snapshot().conn) });
+  const next = notSure && owner ? `${CLI} agent status` : blocked && (stopped || blockedDeposit) ? `${CLI} daemon restore-network` : stopped ? SERVER_STOPPED_NEXT : dNext ?? statusNext({ owner, wallet, live: connected, reachable: d.reachable, device: d.device, blocked, noWalletNext: missing?.next, reconnectNext: reconnectBlockedNext(snapshot().conn) });
   const message = stopped ? `${liveStopped ? NOT_THROUGH_NODE : END_MESSAGE[stopKind]} ${depositSafe(deposits ?? [])}` : null;
+  const notKnown = notKnownList({ service: d.late === true, session: notSure, balances: !!owner && !wallet, exitAddress: connected && ipLate });
   const ans = {
     ok: true, address: owner, ...(missing?.code === 'keyfile-missing' ? { keyfileMissing: missing.message } : {}), sol: wallet ? sol(wallet.ownerLamports) : null, tdvpn: wallet ? tdvpn(wallet.ownerTdvpn) : null,
     refundable: wallet ? tdvpn(wallet.userBalance) : null, device: d.device, service: d.reachable,
@@ -611,13 +618,15 @@ const status: Cmd = async (_a, o) => {
     ...(live && sessionWarningCopy(live.warning) ? { warning: live.warning, warningNote: sessionWarningCopy(live.warning) } : {}),
     ...(stopped ? { code: stopKind, message, serverStopped: stopped, alsoNext: stoppedAlso } : {}),
     ...(blockedDeposit ? { alsoNext: `then ${dNext}` } : {}),
+    ...(notSure ? { sessionUnknown: true, message: 'The VPN service did not answer in time, so it is not known yet whether a session runs. Ask again in a moment.' } : {}),
+    ...(notKnown.length ? { notKnown } : {}),
     ...(deposits?.length && depositRows(deposits).length ? { deposits: depositRows(deposits) } : {}),
     // A read that missed the budget (slow public RPC) looked like "no deposits": say it was not read.
     ...(owner && deposits === null ? { depositsUnread: true, depositsNote: `not read: the network did not answer in time, so open deposits may be missing here; ${CLI} settle list --json reads them` } : {}),
     ...(refundDone !== null ? { refundStarted: refundDone } : {}),
     ...(blocked ? { blocked: true } : {}), next,
   };
-  o.print(`${connected && live ? `Connected to ${live.node} (${live.service})` : stopped ? `Not connected: ${message}` : blocked ? 'Not connected, and the internet is blocked' : 'Not connected'}. Wallet ${owner ?? 'none'}${wallet ? `  ${sol(wallet.ownerLamports)} SOL  ${tdvpn(wallet.ownerTdvpn)} tDVPN` : ''}\nNext: ${next}`, ans);
+  o.print(`${connected && live ? `Connected to ${live.node} (${live.service})` : stopped ? `Not connected: ${message}` : blocked ? 'Not connected, and the internet is blocked' : notSure ? 'Not known yet whether a session runs: the VPN service did not answer in time' : 'Not connected'}. Wallet ${owner ?? 'none'}${wallet ? `  ${sol(wallet.ownerLamports)} SOL  ${tdvpn(wallet.ownerTdvpn)} tDVPN` : ''}\nNext: ${next}`, ans);
 };
 
 export const agentCmd: Cmd = async (a, o) => {

@@ -62,6 +62,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export interface DaemonInfo {
   reachable: boolean;
+  /** Its first answer has not come in the time the caller gave it: neither running nor stopped is known. */
+  late?: boolean;
   bridge: 'running' | 'stopped' | 'missing' | 'error';
   version: string | null;
   networkOk: boolean | null; // daemon program_id/mint == app constants
