@@ -114,6 +114,7 @@ block stays up between the two. The live server is never picked for the switch.
 | `what` | string | e.g. `Disconnect from <node>, then close 1 per-hour deposit(s) (they bill until closed) and start closing 0 per-GB deposit(s); refunds go to your wallet.` |
 | `session` | string \| null | The live session. |
 | `perHour`, `perGb` | number | Deposits it would close / start closing: the open and ready ones, plus the live session's own deposit (it reads `in-use` until the disconnect). |
+| `depositsUnread` | `true` | Only when the deposits could not be read: `perHour` and `perGb` are null then, and `what` says so. `--yes` still disconnects first. |
 
 **Kill switch.** In this app the kill switch `on` and `persist` are the same setting. After
 `disconnect` / `agent down`, check `devnet-dvpn quality ip`. If it shows no address, the kill switch
@@ -152,6 +153,7 @@ starts its 2-hour close. Exit 0:
 | `no-nodes` | up | `<cli> nodes list --online --json, then widen --protocol / --country / --max-price` | Widen the filters (check `--basis`). No transaction ran. |
 | `not-funded` | up | `send at least <n> SOL and/or <n> tDVPN to <address>, then <cli> agent up --yes` | Ask the owner to fund the address. Nothing was paid. |
 | `connect-failed` | up | `<cli> agent status` | connect() failed with no code: read `error`. |
+| `refund-waiting` | down | `<cli> settle run --yes` | Disconnected, but Solana does not answer, so the deposits could not be read or closed. Leaving the VPN never waits for the chain. A per-hour deposit bills until it is closed. The refund starts by itself once Solana answers: in the open app, or with the next `<cli> agent status` (its answer then has `refundStarted`); or run the command. No new money was spent. |
 | `settle-failed` | down | `<cli> settle list` | The disconnect is done; the deposits are listed there. |
 | `busy` | down | `<cli> settle run --yes` | The disconnect is done, but another refund run in the same process held the lock, so nothing was closed: run it (a per-hour deposit bills until closed). |
 | disconnect's code (e.g. `daemon-unavailable`, `service-down`, `rpc-unavailable`), else `stop-failed` | down | `<cli> daemon doctor, then <cli> agent down --yes again` | The disconnect failed, so no deposit was closed (the message starts `Could not disconnect, so no deposit was closed`, then the service's plain sentence; this line is never rewritten by the rule below). A live session's deposit cannot be closed while the session is up, so a per-hour one keeps billing: fix the service, then run `agent down --yes` again. |

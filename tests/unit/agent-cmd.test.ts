@@ -1,6 +1,9 @@
 // ─── `agent up | down | status` (the agent tools): thin commands over the existing services ───
 // Services injected as in status-no-hang.test.ts: nothing touches the chain, the daemon or the network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const OWNER = 'Owner1111111111111111111111111111111111111';
 const st = vi.hoisted(() => ({
@@ -14,6 +17,9 @@ const st = vi.hoisted(() => ({
   connectResult: null as Record<string, unknown> | null,
   settlements: [] as Record<string, unknown>[],
   settleBusy: false,
+  chainSilent: false,
+  owedSettled: 0,
+  order: [] as string[],
   disconnectThrows: null as (Error & { code?: string }) | null,
   tun: false,
   marker: [] as unknown[],
@@ -28,7 +34,7 @@ vi.mock('../../src/cli/commands', () => ({
     o.print(what, { needsConfirm: true, what });
     throw new Error('needs --yes');
   },
-  disconnectCmd: async (_a: unknown, o: { print: (h: string, d?: unknown) => void }) => { st.calls.disconnect++; if (st.disconnectThrows) throw st.disconnectThrows; st.session = null; o.print('Disconnected.', { ok: true }); },
+  disconnectCmd: async (_a: unknown, o: { print: (h: string, d?: unknown) => void }) => { st.calls.disconnect++; st.order.push('disconnect'); if (st.disconnectThrows) throw st.disconnectThrows; st.session = null; o.print('Disconnected.', { ok: true }); },
 }));
 vi.mock('../../src/cli/status-cmd', () => ({ within: <T>(p: Promise<T>) => p, STATUS_NET_BUDGET_MS: 2500, internetProbe: async () => st.internet, reconnectBlockedNext: () => null }));
 vi.mock('../../src/main/app-state', () => ({ snapshot: () => ({ session: st.session, publicIp: st.publicIp, homeIp: st.homeIp }) }));
@@ -53,9 +59,13 @@ vi.mock('../../src/main/services/connection', () => ({
   sessionStateUnknown: () => false,
   connect: async (req: unknown) => { st.calls.connect.push(req); return st.connectResult; },
 }));
+const hostDir = vi.hoisted(() => ({ dir: '' })); // the kept refund lives in the data dir
+vi.mock('../../src/main/host', () => ({ getHost: () => ({ dataDir: hostDir.dir }) }));
+const SILENT = vi.hoisted(() => 'all RPC endpoints failed:\n(no answer after 20 s)');
 vi.mock('../../src/main/services/settlement', () => ({
-  readSettlements: async () => st.settlements,
-  runSettlement: async (only?: string[]) => { if (st.settleBusy) return { ok: false, error: 'A refund is already running.', code: 'busy' }; st.calls.settle++; st.calls.settleOnly = only; st.settlements = st.settlements.map((s) => ({ ...s, status: 'closing', readyAt: 1_900_000_000 })); return { ok: true, data: ['Sig1'] }; },
+  readSettlements: async () => { st.order.push('read'); if (st.chainSilent) throw new Error(SILENT); return st.settlements; },
+  settleOwedRefund: async () => { st.owedSettled++; return true; },
+  runSettlement: async (only?: string[]) => { if (st.chainSilent) return { ok: false, error: SILENT, code: 'settle-failed', data: [] }; if (st.settleBusy) return { ok: false, error: 'A refund is already running.', code: 'busy' }; st.calls.settle++; st.calls.settleOnly = only; st.settlements = st.settlements.map((s) => ({ ...s, status: 'closing', readyAt: 1_900_000_000 })); return { ok: true, data: ['Sig1'] }; },
 }));
 vi.mock('../../src/main/services/plans', () => ({
   refreshSubscriptions: async () => [{ address: 'Sub111', plan: 'Plan111', provider: 'Prov111', active: true }],
@@ -99,7 +109,7 @@ beforeEach(() => {
   st.owner = OWNER; st.session = null; st.publicIp = null; st.wallet = { ...funded }; st.device = 'Dev1111'; st.reachable = true;
   st.nodes = [node('NodeA', { probe: { ok: true, latencyMs: 90 } }), node('NodeB', { countryCode: 'NL', protocolNames: ['wireguard'], probe: { ok: true, latencyMs: 20 } }), node('NodeD', { probe: { ok: false, latencyMs: 5 } })];
   st.connectResult = { ok: true, data: { ...live } };
-  st.settlements = []; st.settleBusy = false; st.disconnectThrows = null; st.tun = false; st.homeIp = '198.51.100.7'; st.marker = []; st.internet = true;
+  st.settlements = []; hostDir.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owed-')); st.settleBusy = false; st.chainSilent = false; st.owedSettled = 0; st.order = []; st.disconnectThrows = null; st.tun = false; st.homeIp = '198.51.100.7'; st.marker = []; st.internet = true;
   st.calls = { connect: [], init: 0, settle: 0, disconnect: 0, settleOnly: undefined };
   lf.failed = null; lf.recorded = []; lf.cleared = 0; hist.rows = [];
 });
@@ -447,6 +457,44 @@ describe('agent down', () => {
   it('nothing left: next is to connect again', async () => {
     const r = await run('agent down --yes');
     expect(r.data[0]).toMatchObject({ spent: null, refundable: '0', next: 'devnet-dvpn agent up --yes to connect again' });
+  });
+});
+
+describe('agent down while Solana does not answer', () => {
+  it('--yes: disconnects, then says the refund waits, and keeps the wish for the app and the next status', async () => {
+    st.session = { ...live }; st.chainSilent = true;
+    const r = await run('agent down --yes');
+    expect(st.calls.disconnect).toBe(1);
+    expect(st.order[0]).toBe('disconnect');
+    expect(r.error).toMatchObject({ code: 'refund-waiting', action: 'devnet-dvpn settle run --yes' });
+    expect(r.error?.message).toMatch(/^Disconnected\. The deposits could not be read or closed, because Solana does not answer\. A per-hour deposit goes on billing until it is closed\./);
+    expect(fs.existsSync(path.join(hostDir.dir, 'refund-owed.json'))).toBe(true);
+    // The chain is back: the next status starts it, once.
+    st.chainSilent = false;
+    expect((await run('agent status')).data[0]).toMatchObject({ refundStarted: true });
+    expect(st.owedSettled).toBe(1);
+  });
+  it('the line is printed as it is (error-out.ts does not rewrite it)', async () => {
+    const { rpcUnavailableCopy } = await import('../../src/core/chain/rpc');
+    st.session = { ...live }; st.chainSilent = true;
+    const r = await run('agent down --yes');
+    expect(rpcUnavailableCopy(r.error)).toBeNull();
+    expect(rpcUnavailableCopy(new Error(SILENT))).not.toBeNull(); // control
+  });
+  it('without --yes: says the numbers are not known, does nothing', async () => {
+    st.session = { ...live }; st.chainSilent = true;
+    const r = await run('agent down');
+    expect(r.error?.message).toBe('needs --yes');
+    expect(r.data[0].what).toMatch(/^Disconnect from NodeA, then close the open deposits\. How many there are is not known now/);
+    expect(st.calls.disconnect).toBe(0);
+  });
+  it('control: with the chain answering, no wish is kept and status starts nothing', async () => {
+    st.session = { ...live };
+    await run('agent down --yes');
+    expect(st.order[0]).toBe('disconnect');
+    expect(fs.existsSync(path.join(hostDir.dir, 'refund-owed.json'))).toBe(false);
+    expect((await run('agent status')).data[0].refundStarted).toBeUndefined();
+    expect(st.owedSettled).toBe(0);
   });
 });
 
