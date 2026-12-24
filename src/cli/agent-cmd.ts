@@ -5,7 +5,7 @@
 // reads. Every answer is ONE object with `next`: the exact command, or the funding, to do next.
 // A failure carries its next command as `action`: index.ts prints it as the "→" hint and keeps it
 // unchanged on the JSON error line (cliActionHint returns an unmapped action as is).
-import { str, whole, UsageError, type Args, requireValues } from './args';
+import { str, whole, flag, UsageError, type Args, requireValues } from './args';
 import { confirm, disconnectCmd, type Cmd } from './commands';
 import { within, internetProbe, STATUS_NET_BUDGET_MS, reconnectBlockedNext } from './status-cmd';
 import { cliActionHint, isLimitShort } from './action-hint';
