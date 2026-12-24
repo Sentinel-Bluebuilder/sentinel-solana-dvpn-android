@@ -54,6 +54,17 @@ function fail(message: string, code: string, next: string): never {
   throw Object.assign(new Error(message), { code, action: next });
 }
 
+/** Why the plan cannot give a server now, null when the plan is not the reason. `down` = the servers its provider lists as
+ *  not answering. Without this the refusal said "it does not match the filters" to a person who had set none. */
+export function planRefusal(node: string | undefined, sub: { plan: string; subscription: string }, only: string[], down: Set<string>): { message: string; next: string } | null {
+  const again = `${CLI} agent up${node ? ` --node ${node}` : ''} --plan ${sub.subscription} --yes again in a few minutes`;
+  if (!node) return !only.length && down.size ? { message: 'This plan\'s provider reports that none of its servers answers right now; trying again in a few minutes can help. Nothing was paid.', next: again } : null;
+  if (only.includes(node)) return null;
+  return down.has(node)
+    ? { message: `Node ${node} is not picked: this plan's provider reports that it does not answer right now; trying again in a few minutes can help. Nothing was paid.`, next: again }
+    : { message: `Node ${node} is not picked: it is not on this plan. Nothing was paid.`, next: `${CLI} plans roster ${sub.plan} --json` };
+}
+
 /** The command that fixes a connect() failure, by its Result code. */
 export const LIMIT_NEXT = `${CLI} device setup --allowance <N> --yes (N = grant.allowance from "devnet-dvpn device show --json" divided by 1000000, plus the deposit, in tDVPN), then ${CLI} agent up --yes`;
 
@@ -355,12 +366,17 @@ const upOnce: Cmd = async (a, o) => {
     if (!d.ok) fail(d.error ?? 'Could not create the device key.', 'no-device', `${CLI} daemon doctor`);
   }
   let only: string[] | undefined;
+  let planOf: { plan: string; subscription: string } | undefined;
+  const down = new Set<string>();
   let subscription: { provider: string; subscription: string } | undefined;
   if (inp.plan) {
     const sub = (await refreshSubscriptions()).find((x) => x.address === inp.plan && x.active);
     if (!sub) fail(`You do not hold an active subscription ${inp.plan}.`, 'no-subscription', `${CLI} plans list, then ${CLI} plans subscribe <plan> --yes`);
     subscription = { provider: sub!.provider, subscription: sub!.address };
-    only = (await roster(sub!.provider, sub!.plan)).filter((r) => r.live).map((r) => r.node);
+    planOf = { plan: sub!.plan, subscription: sub!.address };
+    const rows = await roster(sub!.provider, sub!.plan);
+    for (const r of rows) if (!r.live) down.add(r.node);
+    only = rows.filter((r) => r.live).map((r) => r.node);
   }
   const [wallet] = await Promise.all([refreshWallet(), refreshNodes({ probe: true })]);
   // A switch never re-picks the live server (Q0559: re-picking the same server can fail late and lift the kill switch).
@@ -369,6 +385,8 @@ const upOnce: Cmd = async (a, o) => {
   const picked = inp.node ? null : withoutFailed(pickPool(pool, inp, !!subscription), recentFailed());
   const skipped = picked?.skipped ?? null;
   const node = inp.node ? pool.find((n) => n.address === inp.node && n.probe?.ok) ?? null : pickQuickNode(picked!.pool, null);
+  const noPlan = !node && planOf && only ? planRefusal(inp.node, planOf, only, down) : null;
+  if (noPlan) fail(noPlan.message, 'no-nodes', noPlan.next);
   if (!node) fail(inp.node ? `Node ${inp.node} is not online or does not match the filters.` : 'No online server matches these filters.', 'no-nodes', `${CLI} nodes list --online --json, then widen --protocol / --country / --max-price`);
   const c = costPreview(node!, inp.basis, inp.units);
   const deposit = subscription ? { plan: subscription.subscription, tdvpn: '0' } : { basis: inp.basis, units: inp.units, tdvpn: tdvpn(c.escrow), baseUnits: c.escrow };
