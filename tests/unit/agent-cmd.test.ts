@@ -604,22 +604,25 @@ describe('agent up: default price band', () => {
 });
 
 // ─── Band M (hub docs/BAND-M-RESULTS.md): the server stops serving ───
-describe('agent: the server stopped serving (E-35 / E-36)', () => {
+describe('agent: no answer from the server (E-35 / E-36)', () => {
   const dep = { channel: 'ChanM', node: 'NodeA', mode: 0, escrow: '1000000', redeemed: '0', status: 'open', readyAt: null, refundable: '1000000' };
-  it('E-35 status: exit address == this computer\'s own: connected false, code server-stopped, next agent up --yes', async () => {
+  it('E-35 status: exit address == this computer\'s own: connected false, code no-answer, next agent up --yes', async () => {
     st.session = { ...live };
     st.publicIp = { ip: '198.51.100.7', sid: 'S1' }; // the direct address read before the session
     const r = await run('agent status');
-    expect(r.data[0]).toMatchObject({ ok: true, connected: false, code: 'server-stopped', next: 'devnet-dvpn agent up --yes', alsoNext: 'devnet-dvpn agent down --yes' });
-    expect(r.data[0].message).toMatch(/^The server stopped serving; your traffic is NOT going through it\./);
+    expect(r.data[0]).toMatchObject({ ok: true, connected: false, code: 'no-answer', next: 'devnet-dvpn agent up --yes', alsoNext: 'devnet-dvpn agent down --yes' });
+    expect(r.data[0].message).toMatch(/^The VPN session is up, but your traffic is NOT going through the server\./);
     expect(r.data[0].exitIp).toBeUndefined();
-    expect(lf.recorded[0]).toEqual(['NodeA', 'server-stopped']);
+    expect(lf.recorded).toEqual([]); // the service still runs this session: the node did not fail
   });
   it('E-36 status: the daemon ended the session ("stopped working"): same answer, deposit safe + refund path', async () => {
     st.settlements = [dep];
     hist.rows = [{ node: 'NodeA', endedAt: Date.now() - 20_000, closeReason: 'the connection to this server stopped working' }];
     const r = await run('agent status');
-    expect(r.data[0]).toMatchObject({ connected: false, code: 'server-stopped', next: 'devnet-dvpn agent up --yes' });
+    expect(r.data[0]).toMatchObject({ connected: false, code: 'no-answer', next: 'devnet-dvpn agent up --yes' });
+    expect(r.data[0].message).toMatch(/^No answer from the server, so the VPN connection ended; your traffic is NOT going through it\./);
+    expect(r.data[0].message).not.toMatch(/stopped serving/);
+    expect(lf.recorded[0]).toEqual(['NodeA', 'no-answer']);
     expect(r.data[0].message).toMatch(/Your deposit is safe: devnet-dvpn agent down --yes closes it and the unused 1 tDVPN is refunded/);
     expect(r.data[0].deposits).toEqual([{ channel: 'ChanM', node: 'NodeA', status: 'open', refundable: '1', readyAt: null }]);
   });
@@ -644,9 +647,9 @@ describe('agent: the server stopped serving (E-35 / E-36)', () => {
     const r = await run('agent up --yes');
     expect(r.data[0].reused).toBeUndefined();
     expect((st.calls.connect[0] as { node: string }).node).toBe('NodeB');
-    expect(r.data[0]).toMatchObject({ replaced: { node: 'NodeA', code: 'server-stopped' } });
-    expect(r.data[0].replacedNote).toMatch(/^The server stopped serving; your traffic is NOT going through it\. Switched to NodeB; NodeA is skipped next time\./);
-    expect(lf.recorded.some((x) => x[0] === 'NodeA' && x[1] === 'server-stopped')).toBe(true);
+    expect(r.data[0]).toMatchObject({ replaced: { node: 'NodeA', code: 'no-answer' } });
+    expect(r.data[0].replacedNote).toMatch(/^The VPN session with NodeA did not carry your traffic\. Switched to NodeB\./);
+    expect(lf.recorded.some((x) => x[0] === 'NodeA')).toBe(false);
   });
   it('negative control up: a healthy live session is still reused and pays nothing', async () => {
     st.session = { ...live };
